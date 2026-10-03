@@ -19,6 +19,13 @@ point: `bsvz_macro.compile(allocator, source, options)` in `src/lib.zig`.
   build. A network connection is required for the initial fetch.
 - **No mocks/stubs for `bsvz`**: the codebase integrates the real `bsvz`
   ScriptEngine/encoder. Keep it that way.
+- **Never name a personal local folder**: no commit message, tracked source
+  file, doc, or test may contain an absolute path to a developer's machine
+  (`/home/…`, `/Users/…`, `/mnt/…`, `C:\…`, or any scratch checkout root).
+  Reference sibling repos by project name only (e.g. "the `bsvz` repo"), and
+  use repo-relative paths (`src/lib.zig`, `tests/helpers.zig`). Machine paths
+  are not portable, leak the author's directory layout, and break the build
+  for everyone else.
 - **Fail‑fast on invalid bytecode**: prefer returning an error over emitting
   questionable output (the project philosophy is "better not to emit than to
   emit invalid bytecode").
