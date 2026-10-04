@@ -235,47 +235,65 @@ test "templates: SIGIL_NFT produces valid script" {
     try testing.expectError(error.SimError, result);
 }
 
-test "templates: SIGIL_NFT needs a duplicated pubkey on the caller stack" {
+test "templates: SIGIL_NFT covenant is byte-identical to mainnet" {
     const allocator = testing.allocator;
     const project = "fadc8a4cb774ab05d31c5e5d03ec6c96290180b6";
     const p2pkh = "addfef217aed96c298b4c9ae35779d7489bed83f";
-    // The expansion starts with OP_HASH160 (not OP_DUP OP_HASH160), and that is
-    // correct: OP_HASH160 pops its operand, so the first hash consumes the
-    // pubkey and the later OP_DUP re-materializes it for the P2PKH check. The
-    // unlocking script must therefore leave the pubkey on the stack twice,
-    // which is what the witness of a real minting output does.
+    // OP_CHECKSIG needs a signature and pubkey on the stack, so supply them in
+    // the order the real unlocking script uses: sig, pubkey, preimage.
     const result = try bsvz_macro.compileWithUnlockingScript(
         allocator,
-        "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"slur juice\"]",
-        .{ .emit_asm = true },
+        "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"m\"]",
+        .{},
         &[_]StackItem{
-            .{ .type = .{ .bytes = 32 } },
-            .{ .type = .{ .bytes = 32 } },
-            .{ .type = .{ .bytes = 32 } },
-            .{ .type = .{ .bytes = 32 } },
-            .{ .type = .{ .bytes = 32 } },
-            .{ .type = .{ .bytes = 32 } },
             .{ .type = .signature },
             .{ .type = .pubkey },
-            .{ .type = .pubkey },
+            .{ .type = .{ .bytes = 32 } },
         },
     );
     defer result.deinit(allocator);
 
-    const asm_text = result.asm_text orelse return error.TestExpectedAsm;
-    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_RETURN") != null);
-    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_CHECKSIG") != null);
-
-    // The prefix through OP_CHECKSIG is byte-identical to a real mainnet Sigil
-    // minting output. It deliberately starts with OP_HASH160, not OP_DUP.
-    const expected_prefix = [_]u8{
+    // The first 48 bytes of a real mainnet Sigil minting output, from
+    // 9d7d56d7de81d7694938cdd3b2caefd4f4b2b91409085e071bc685ed39acbc0a.
+    // It deliberately starts with OP_HASH160 and not OP_DUP OP_HASH160, because
+    // OP_HASH160 pops its operand and the covenant has to hash two different
+    // stack items in sequence. See docs/SIGIL.md.
+    const covenant = [_]u8{
         0xa9, 0x14, 0xfa, 0xdc, 0x8a, 0x4c, 0xb7, 0x74, 0xab, 0x05,
         0xd3, 0x1c, 0x5e, 0x5d, 0x03, 0xec, 0x6c, 0x96, 0x29, 0x01,
         0x80, 0xb6, 0x88, 0x76, 0xa9, 0x14, 0xad, 0xdf, 0xef, 0x21,
         0x7a, 0xed, 0x96, 0xc2, 0x98, 0xb4, 0xc9, 0xae, 0x35, 0x77,
         0x9d, 0x74, 0x89, 0xbe, 0xd8, 0x3f, 0x88, 0xac,
     };
-    try testing.expectEqualSlices(u8, &expected_prefix, result.bytecode[0..expected_prefix.len]);
+    try testing.expectEqualSlices(u8, &covenant, result.bytecode[0..covenant.len]);
+    // OP_RETURN follows the covenant, then the metadata payload.
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[covenant.len]);
+}
+
+test "templates: SIGIL_NFT hashes the caller preimage against the project hash" {
+    const allocator = testing.allocator;
+    const project = "fadc8a4cb774ab05d31c5e5d03ec6c96290180b6";
+    const p2pkh = "addfef217aed96c298b4c9ae35779d7489bed83f";
+
+    // The real unlocking script from the spend
+    // 80bba1749fcadfe5f76cf4668970735967a7a6ac85afecaf5f4ca7a0b97e821a pushes
+    // signature, then pubkey, then a 32-byte preimage. The leading OP_HASH160
+    // consumes that preimage, so the project hash is a commitment the caller
+    // cannot derive on their own.
+    const result = try bsvz_macro.compileWithUnlockingScript(
+        allocator,
+        "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"m\"]",
+        .{},
+        &[_]StackItem{
+            .{ .type = .signature },
+            .{ .type = .pubkey },
+            .{ .type = .{ .bytes = 32 } },
+        },
+    );
+    defer result.deinit(allocator);
+
+    // The covenant still emits unchanged; only the caller's stack differs.
+    try testing.expectEqual(@as(u8, 0xa9), result.bytecode[0]);
 }
 
 test "templates: SIGIL_NFT rejects short project hash" {

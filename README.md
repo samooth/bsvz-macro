@@ -261,7 +261,7 @@ Source DSL
  | `OPNS_INSCRIBE[name, owner_script_hex]` | 2 | n/a | `<owner_script> OP_0 OP_IF "ord" OP_1 "application/op-ns" OP_0 <name> OP_ENDIF OP_RETURN "1opNS..." <genesis_outpoint>` |
  | `BCAT_HEADER[info, mime, charset, filename, flag, txids_hex]` | 6 | n/a | `OP_RETURN <BCAT_NAMESPACE> <info> <mime> <charset> <filename> <flag> <TX1> <TX2> ...` |
  | `BCAT_PART[data_hex]` | 1 | n/a | `OP_RETURN <BCAT_PART_NAMESPACE> <raw_data>` |
- | `SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]` | 3 | n/a | `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>` (verified byte-exact vs mainnet; the pubkey must be on the caller stack twice — see [`docs/SIGIL.md`](docs/SIGIL.md)) |
+ | `SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]` | 3 | n/a | `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>` (verified byte-exact vs a mainnet mint and spend; the unlock must push `sig, pubkey, preimage` where the 32-byte preimage hashes to `project_hash_hex` — see [`docs/SIGIL.md`](docs/SIGIL.md)) |
  | `AIP_ENCODE[method, address, payload_hex]` | 3 | n/a | `<AIP_PREFIX> <method> <address> <payload>` |
  | `SIGMA_ENCODE[protocol, address, payload_hex, type]` | 4 | n/a | `<SIGMA_PREFIX> <protocol> <address> <payload> <type>` |
 

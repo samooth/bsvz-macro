@@ -1,45 +1,36 @@
 # Sigil NFT — verified mainnet reference
 
-Reference data for the `SIGIL_NFT` template macro, verified byte-for-byte against
-a real mainnet Sigil minting transaction. Use this to check the macro, and do not
-"symmetrize" the covenant: its asymmetry is part of the real protocol.
+Reference data for the `SIGIL_NFT` template macro, verified byte-for-byte and
+cryptographically against real mainnet Sigil transactions. Use this to check the
+macro, and do not "symmetrize" the covenant: its shape is dictated by the
+unlocking script it has to work with.
 
-## Source transaction
+## Source transactions
 
-| Field | Value |
+| Role | txid |
 |---|---|
-| txid | `9d7d56d7de81d7694938cdd3b2caefd4f4b2b91409085e071bc685ed39acbc0a` |
-| Explorer | `https://whatsonchain.com/tx/9d7d56d7de81d7694938cdd3b2caefd4f4b2b91409085e071bc685ed39acbc0a` |
-| Raw API | `https://api.whatsonchain.com/v1/bsv/main/tx/<txid>` (the HTML page returns 403 to non-browser clients) |
-| Network | Bitcoin SV mainnet |
-| Size | 894 bytes |
+| Mint (creates the NFT output) | `9d7d56d7de81d7694938cdd3b2caefd4f4b2b91409085e071bc685ed39acbc0a` |
+| Spend (consumes it) | `80bba1749fcadfe5f76cf4668970735967a7a6ac85afecaf5f4ca7a0b97e821a` |
 
-## Output 0 — the Sigil covenant
+Raw JSON for both: `https://api.whatsonchain.com/v1/bsv/main/tx/<txid>`
+(the HTML explorer page returns 403 to non-browser clients).
 
-Value is `0.0000218` satoshis. Full locking script:
+The spend's `vin[1]` spends `9d7d56d7…:0`, so the two transactions line up and
+the covenant below is provably the real thing rather than a one-off.
 
-```
-a914fadc8a4cb774ab05d31c5e5d03ec6c96290180b68876a914addfef217aed96c298b4c9ae35779d7489bed83f88ac6a4dcb017b227469746c65223a22...
-```
+## The covenant
 
-Decoded:
+Mint `vout[0]` locking script, opcode by opcode:
 
 ```
-OP_HASH160 fadc8a4cb774ab05d31c5e5d03ec6c96290180b6 OP_EQUALVERIFY
-OP_DUP
-OP_HASH160 addfef217aed96c298b4c9ae35779d7489bed83f OP_EQUALVERIFY
+a914fadc8a4cb774ab05d31c5e5d03ec6c96290180b68876a914addfef217aed96c298b4c9ae35779d7489bed83f88ac6a4dcb01...
+OP_HASH160 <project_hash> OP_EQUALVERIFY
+OP_DUP OP_HASH160 <p2pkh> OP_EQUALVERIFY
 OP_CHECKSIG
 OP_RETURN <PUSHDATA2 metadata>
 ```
 
-Covenant prefix through `OP_CHECKSIG`, which is the part `SIGIL_NFT` reproduces
-exactly (48 bytes):
-
-```
-a914fadc8a4cb774ab05d31c5e5d03ec6c96290180b68876a914addfef217aed96c298b4c9ae35779d7489bed83f88ac
-```
-
-| Offset | Bytes | Meaning |
+| Offset | Byte | Meaning |
 |---|---|---|
 | 0 | `a9` | `OP_HASH160` — **no leading `OP_DUP`** |
 | 1 | `14` | push 20 bytes |
@@ -54,38 +45,77 @@ a914fadc8a4cb774ab05d31c5e5d03ec6c96290180b68876a914addfef217aed96c298b4c9ae3577
 | 48 | `6a` | `OP_RETURN` |
 | 49 | `4d` | `OP_PUSHDATA2` |
 | 50..51 | `cb01` | little-endian length, 459 bytes |
-| 52..510 | ... | UTF-8 JSON metadata |
 
-### Why there is no leading `OP_DUP`
+The first 48 bytes are what `SIGIL_NFT` reproduces; `tests/templates_tests.zig`
+asserts them byte-for-byte.
 
-`OP_HASH160` **pops** its operand. So the first hash consumes the pubkey that the
-unlocking script left on the stack. The second `OP_DUP` then re-materializes that
-same pubkey so the P2PKH check can hash it a second time.
+## How it is actually unlocked
 
-The consequence is that the unlocking script must leave the pubkey on the stack
-twice. A standard `<sig> <pubkey>` unlocking script is **not** sufficient, because
-the later `OP_DUP` would duplicate the *signature*, which `OP_CHECKSIG` rejects
-with a type error.
-
-This is the single most likely thing to "fix" by mistake. Adding a leading
-`OP_DUP` would make the macro simulate with an ordinary unlocking script while
-breaking every real Sigil output. `tests/templates_tests.zig` pins both halves:
-the byte-exact prefix, and the duplicated-pubkey caller stack.
-
-## Witness (vin 0)
+The spend's `scriptSig` pushes three items, in this order:
 
 ```
-<sig> SINGLE|FORKID|ANYONECANPAY
-035267b9ee4077ee9e1147838e26d410cb01dc7c7f74bc21bfd66e7f4481a9576e   (33 B compressed pubkey)
-e84e2fd140fa80e5fab149a972ec1d85c100fb4de229daaeab4e20fa54da04db   (32 B)
+[0] push 72B  <signature>   DER, trailing sighash byte 0x42 (NONE|FORKID)
+[1] push 33B  <pubkey>      03a908383afe782633a624030c523532948533d982ed2bb83af645bca012616fb0
+[2] push 32B  <preimage>    e84e2fd140fa80e5fab149a972ec1d85c100fb4de229daaeab4e20fa54da04db
 ```
 
-Three pushes: the signature, the pubkey, then a 32-byte blob. The third push is
-what supplies the duplicate pubkey material the covenant consumes.
+Execution, bottom to top of the stack:
+
+| Step | Consumes | Result |
+|---|---|---|
+| `OP_HASH160` (offset 0) | the **32-byte preimage** (top of stack) | pushes `HASH160(preimage)` |
+| `OP_EQUALVERIFY` | that hash + `<project_hash>` | verifies, removes both |
+| `OP_DUP` (offset 23) | the **pubkey**, now on top | duplicates it |
+| `OP_HASH160` (offset 24) | that pubkey copy | pushes `HASH160(pubkey)` |
+| `OP_EQUALVERIFY` | that hash + `<p2pkh>` | verifies, removes both |
+| `OP_CHECKSIG` (offset 47) | pubkey, then signature | pushes the signature result |
+
+Both hash relationships are verified:
+
+```
+HASH160(preimage) = fadc8a4cb774ab05d31c5e5d03ec6c96290180b6   == project hash
+HASH160(pubkey)   = addfef217aed96c298b4c9ae35779d7489bed83f   == p2pkh
+```
+
+## Why there is no leading `OP_DUP`
+
+`OP_HASH160` **pops** its operand, so each hash consumes whatever is on top. The
+covenant therefore hashes two different things, in this order:
+
+1. the 32-byte **preimage** of the project hash, and
+2. the **pubkey**, supplied by `OP_DUP` for the second pass.
+
+Adding a leading `OP_DUP` would change the first hash to cover the preimage *and*
+leave a duplicate underneath, which no real spend pushes. The asymmetry is not a
+stylistic choice; it is the only shape consistent with a three-push unlocking
+script.
+
+### The caller constraint this creates
+
+Because the leading `OP_HASH160` consumes the top of stack, **the unlocking
+script must push the preimage last**, after signature and pubkey:
+
+```
+sig, pubkey, preimage
+```
+
+Two consequences worth internalising:
+
+- A plain `<sig> <pubkey>` unlocking script leaves the **signature** on top, so
+  the leading `OP_HASH160` would hash the signature and `OP_EQUALVERIFY` against
+  the project hash would fail.
+- The 32-byte preimage is **not** a spare copy of the pubkey or the signature.
+  It is a preimage of the project hash, and callers must already know it. Since
+  HASH160 cannot be reversed, it cannot be derived from `project_hash`; it has to
+  come from the minting side.
+
+`SIGIL_NFT` takes `project_hash_hex` and says nothing about the matching
+preimage, so this coupling is currently implicit. The macro itself is correct;
+the gap is in documentation, not in the emitted bytes.
 
 ## Metadata payload
 
-JSON, 459 bytes, decoded from the `OP_RETURN` data:
+459-byte UTF-8 JSON from the mint's `OP_RETURN`:
 
 | Key | Value |
 |---|---|
@@ -100,41 +130,33 @@ JSON, 459 bytes, decoded from the `OP_RETURN` data:
 | `attributes` | `[{"trait_type":"Juice","value":"Kiwi Melon","count":2000,"rarity":"Common"}]` |
 | `gif` | `b://b117edc542d1e6400ca754902835aa76a8105188caf1d91970004f2f23f4a225` |
 
-Note the metadata uses `b://` URIs for media, and carries arbitrary extra keys
-(`gif`, `score`, `rank`) alongside the trait `attributes` array.
+Media uses `b://` URIs, and the payload carries arbitrary extra keys alongside the
+`attributes` trait array.
 
-## Related transaction
+## Contrast: an ordinary P2PKH from the same transaction
 
-`vin[1]` spends an ordinary P2PKH output, a useful contrast for the standard
-form:
+The mint's `vin[1]` spends a plain P2PKH output:
 
 ```
 76a914575867d3adbcf322be9623f51678166a300f23bb88ac
 OP_DUP OP_HASH160 575867d3adbcf322be9623f51678166a300f23bb OP_EQUALVERIFY OP_CHECKSIG
 ```
 
-This is the symmetric shape one might expect the Sigil covenant to have. It is
-*not* what Sigil uses, because Sigil checks two different hashes.
+This is the symmetric shape a Sigil covenant might be expected to have. It is not
+what Sigil uses, because Sigil checks two unrelated hashes and so needs two
+different stack items at the moment each `OP_HASH160` runs.
 
-## Macro correspondence
+## Verifying the Sigil spend under bsvz
 
-`SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]` expands to:
-
-```
-OP_HASH160 <project_hash> OP_EQUALVERIFY
-OP_DUP
-OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY
-OP_CHECKSIG
-OP_RETURN <metadata_json>
-```
-
-The project's own test uses the two hashes from this transaction, so a change to
-the opcode order or to the push layout will fail the byte-exact assertion.
+`bsvz.script.engine.verifyScripts` can replay this, but it needs a real
+`Transaction` for signature recovery: with `ctx.tx == null` it returns
+`MissingTransactionContext` at `OP_CHECKSIG` (and `MissingChecksigContext` from
+`verifyChecksigWithScriptCode`). The two hash relationships above are therefore
+verified out of band, by computing `HASH160` directly rather than by executing.
 
 ## Timelock opcodes
 
 `OP_CHECKLOCKTIMEVERIFY` is **not active on Bitcoin SV** and never appears in
-Sigil output. The BSV protocol has no timelock opcode semantics: nLockTime and
-nSequence are transaction-level fields only. Do not model Sigil, or any other
-BSV template, as though `OP_CHECKLOCKTIMEVERIFY` were available — see
-`macro_reference.md` for the `LOCK` / `ORDLOCK` macros and their current status.
+Sigil output. BSV has no timelock opcode semantics: nLockTime and nSequence are
+transaction-level fields only. See `macro_reference.md` for the `LOCK` and
+`ORDLOCK` macros and their current status.

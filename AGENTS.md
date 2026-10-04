@@ -120,6 +120,28 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   accepted. If you add an era, add it here too.
 - **`bsvz` should never be mocked.** `AGENTS.md` already forbids stubs for it;
   the bsvz pass deepens that dependency rather than reducing it.
+- **`SIGIL_NFT` is byte-correct — verified against a mint *and* a spend.**
+  `sigilNftExpand` emits `OP_HASH160 <project> OP_EQUALVERIFY OP_DUP OP_HASH160
+  <pkh> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata>`; its first 48 bytes are
+  byte-identical to a real mainnet Sigil minting output. The missing leading
+  `OP_DUP` is **not** a transcription slip, and the reason is subtle:
+  `OP_HASH160` **pops**, so the covenant hashes two *different* stack items. The
+  real spend (`80bba174…`) unlocks with `sig, pubkey, preimage`, and the leading
+  `OP_HASH160` consumes the **32-byte preimage** (a preimage of the project
+  hash), not the pubkey. `OP_DUP` then feeds the pubkey to the second hash.
+  Verified: `HASH160(preimage) == fadc8a4c…` and `HASH160(pubkey) == addfef21…`.
+  Consequences: a plain `<sig> <pubkey>` unlock fails, and the preimage cannot
+  be derived from the project hash (HASH160 is not reversible), so the caller
+  must already know it. `docs/SIGIL.md` has the full stack trace. Do not
+  "symmetrize" this macro.
+- **Don't try to replay `OP_CHECKSIG` in `bsvz` without a transaction.**
+  `verifyScripts` needs `ctx.tx` for signature recovery and otherwise returns
+  `MissingTransactionContext` / `MissingChecksigContext`. The Sigil hash
+  relationships were therefore checked by computing `HASH160` directly.
+- **Don't try to replay `OP_CHECKSIG` in `bsvz` without a transaction.**
+  `verifyScripts` needs `ctx.tx` for signature recovery and otherwise returns
+  `MissingTransactionContext` / `MissingChecksigContext`. The Sigil hash
+  relationships were therefore checked by computing `HASH160` directly.
 - **`OP_CHECKLOCKTIMEVERIFY` is not a BSV opcode, so `LOCK` is wrong for this
   protocol.** BSV has no timelock opcode semantics: nLockTime and nSequence are
   transaction-level fields only, and the opcode was never reinstated after

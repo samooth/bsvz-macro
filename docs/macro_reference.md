@@ -305,10 +305,15 @@ Bcat part transaction (raw file chunk).
 
 ### SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]
 Sigil NFT locking script with project hash, pay-to-pubkey-hash, and metadata.
-Byte-exact against a verified mainnet minting output; see
-[`docs/SIGIL.md`](SIGIL.md) for the full reference. Note the covenant starts with
-`OP_HASH160`, **not** `OP_DUP OP_HASH160`: since `OP_HASH160` pops its operand,
-the unlocking script must leave the pubkey on the stack twice.
+Verified byte-exact against a real mint and spend; see [`docs/SIGIL.md`](SIGIL.md).
+
+The covenant starts with `OP_HASH160`, **not** `OP_DUP OP_HASH160`, and that is
+required. `OP_HASH160` pops, so the covenant hashes two different stack items:
+first a **32-byte preimage** of `project_hash_hex`, then (via `OP_DUP`) the
+pubkey. The unlocking script must therefore push `sig, pubkey, preimage` in that
+order. A plain `<sig> <pubkey>` unlock fails, and the preimage cannot be derived
+from the project hash because HASH160 is not reversible — the caller must
+already know it.
 - Arity: 3 (string 20-byte hex, string 20-byte hex, string JSON)
 - Expansion: `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>`
 
