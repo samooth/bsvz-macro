@@ -235,6 +235,21 @@ fn compileInternal(
     const base_stack_count: u16 = if (extra_stack_items.len > 0) @intCast(extra_stack_items.len) else pre_populated;
 
     engine.max_push = options.effectiveLimits().push;
+
+    // When the caller supplied unlocking items that carry real bytes, defer to
+    // bsvz's interpreter for the validity decision: it tracks conditional
+    // branches, evaluates OP_VERIFY, and halts at OP_RETURN the way consensus
+    // does, none of which the symbolic pass can do. It declines (null) when the
+    // items are symbolic placeholders, in which case the symbolic pass below
+    // stays authoritative.
+    const bsvz_verdict: ?bsvz_pass.VerdictResult = bsvz_pass.evaluateWithUnlockingScript(
+        allocator,
+        bytecode,
+        extra_stack_items,
+        options,
+        diagnostics,
+    );
+
     const sim_report = engine.simulateWithDiagnostics(bytecode, options.effectiveLimits().stack, diagnostics) catch |e| {
         allocator.free(bytecode);
         return switch (e) {
@@ -243,6 +258,40 @@ fn compileInternal(
         };
     };
     defer allocator.free(sim_report.final_stack);
+
+    // A bsvz verdict overrides the symbolic report. `rejected` and `falsy` are
+    // both hard failures here: the symbolic pass has no way to express "ran to
+    // completion but evaluated false", and callers have no distinct public error
+    // for it, so both surface as SimError with a diagnostic explaining why.
+    if (bsvz_verdict) |verdict| {
+        switch (verdict.verdict) {
+            .valid => {},
+            .falsy => {
+                if (diagnostics) |diags| {
+                    diags.append(.simulate, .@"error", "bsvz evaluation: script is falsy (top of stack is empty or zero)", .{
+                        .line = 1,
+                        .column = 1,
+                        .offset = 0,
+                        .length = 1,
+                    }, .{});
+                }
+                allocator.free(bytecode);
+                return MacroError.SimError;
+            },
+            .rejected => {
+                if (diagnostics) |diags| {
+                    diags.append(.simulate, .@"error", "bsvz evaluation rejected the script: {s}", .{
+                        .line = 1,
+                        .column = 1,
+                        .offset = 0,
+                        .length = 1,
+                    }, .{verdict.error_name orelse "unknown"});
+                }
+                allocator.free(bytecode);
+                return MacroError.SimError;
+            },
+        }
+    }
 
     // Phase 6: Validate
     const BoundsValidator = @import("validator/bounds.zig").BoundsValidator;

@@ -141,3 +141,51 @@ test "evaluate: public entry point decides when bytes are available" {
     const result = (try bsvz_macro.evaluate(allocator, "OP_1 OP_RETURN", .{}, &items)).?;
     try testing.expectEqual(bsvz_pass.Verdict.valid, result.verdict);
 }
+
+test "bsvz pass: a bsvz verdict overrides the symbolic report" {
+    const allocator = testing.allocator;
+
+    // Plain compile has no unlocking items, so the symbolic pass decides. It
+    // reports this script as valid because OP_VERIFY discards its operand.
+    const symbolic_only = try helpers.compileDefault(allocator, "OP_0 OP_VERIFY");
+    defer symbolic_only.deinit(allocator);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x00, 0x69 }, symbolic_only.bytecode);
+
+    // The same script with an unlocking script that leaves a zero behind. bsvz
+    // enforces OP_VERIFY, and the final top of stack is the leftover zero, so
+    // the authoritative verdict is falsy and the bsvz-by-default path rejects.
+    const items = [_]StackItem{.{ .type = .{ .bytes = 1 }, .value = 0 }};
+    const result = bsvz_macro.compileWithUnlockingScript(allocator, "OP_0 OP_VERIFY", .{}, &items);
+    try testing.expectError(error.SimError, result);
+}
+
+test "bsvz pass: bsvz agreeing with the symbolic pass still compiles" {
+    const allocator = testing.allocator;
+    // Both engines call this valid, so the default path must accept it.
+    const items = [_]StackItem{.{ .type = .{ .bytes = 1 }, .value = 1 }};
+    const result = try bsvz_macro.compileWithUnlockingScript(allocator, "OP_1 OP_VERIFY", .{}, &items);
+    defer result.deinit(allocator);
+
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x51, 0x69 }, result.bytecode);
+}
+
+test "bsvz pass: symbolic placeholders leave the symbolic report authoritative" {
+    const allocator = testing.allocator;
+    // No payload, so the pass declines and the pre-populated integers stand in.
+    // OP_VERIFY on .integer is unprovable either way, so this still compiles.
+    const items = [_]StackItem{.{ .type = .pubkey }};
+    const result = try bsvz_macro.compileWithUnlockingScript(allocator, "OP_1 OP_VERIFY", .{}, &items);
+    defer result.deinit(allocator);
+
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x51, 0x69 }, result.bytecode);
+}
+
+test "bsvz pass: compile without unlocking items is unaffected" {
+    const allocator = testing.allocator;
+    // A bare fragment still uses the symbolic pass, so it keeps compiling even
+    // though a real interpreter would need a stack to be truthy at the end.
+    const result = try helpers.compileDefault(allocator, "OP_1 OP_2 OP_ADD");
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u32, 3), result.opcode_count);
+}

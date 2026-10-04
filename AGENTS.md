@@ -100,13 +100,18 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   `script/engine.zig` is the real interpreter and gets everything right
   (`condition_stack` branching, byte-exact `isTruthy`, era-aware `OP_RETURN`,
   enforcing `OP_VERIFY`).
-- **`src/simulator/bsvz_pass.zig` bridges the two.** When a caller supplies
-  unlocking items that carry real bytes, `evaluateWithUnlockingScript` (and the
-  public `bsvz_macro.evaluate`) delegate to `bsvz.script.engine.verifyScripts`
-  and return a `Verdict` of `valid`/`falsy`/`rejected`. Prefer that verdict over
-  the simulator's `is_valid` whenever it is non-null. It returns `null` when
-  the items are symbolic placeholders with no payload, since bsvz would then be
-  evaluating fiction.
+- **`src/simulator/bsvz_pass.zig` bridges the two, and it is the default.**
+  `compileInternal` calls `evaluateWithUnlockingScript` on every compile and
+  lets a non-null verdict override the symbolic report: `falsy` and `rejected`
+  both become `MacroError.SimError` with an explanatory diagnostic. It is
+  deliberately **not** wired into bare `compile()`, because a fragment has no
+  stack to be truthy at the end and a real interpreter would reject it. The
+  pass returns `null` when the items are symbolic placeholders with no payload,
+  since bsvz would then be evaluating fiction — the symbolic pass decides then.
+- **`OP_SPLIT` failures are usually a caller-data problem, not a macro bug.**
+  bsvz returns `InvalidSplitPosition` when a split position exceeds the item
+  length. `OPNS_LOCK`'s covenant hits this against synthetic filler items; it
+  needs real unlocking data, not a deeper stack of placeholders.
 - **`flagsForOptions` must mirror the era mapping.** The pass derives bsvz
   `ExecutionFlags` from `CompileOptions.effectiveEra()`, so `.satoshi`/`.bip`/
   `.bch`/`.bsv_pre_genesis` map to `legacyReference()`, `.genesis` to
@@ -115,15 +120,6 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   accepted. If you add an era, add it here too.
 - **`bsvz` should never be mocked.** `AGENTS.md` already forbids stubs for it;
   the bsvz pass deepens that dependency rather than reducing it.
-- **`SIGIL_NFT` is byte-correct — verified, not assumed.** `sigilNftExpand`
-  emits `OP_HASH160 <project> OP_EQUALVERIFY OP_DUP OP_HASH160 <pkh>
-  OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata>`, and its prefix is
-  byte-identical to a real mainnet Sigil minting output (project hash
-  `fadc8a4c…`, p2pkh `addfef21…`). The missing leading `OP_DUP` is **not** a
-  transcription slip: `OP_HASH160` pops its operand, so the first hash consumes
-  the pubkey and the second `OP_DUP` re-materializes it for the P2PKH check.
-  The unlocking script therefore has to leave the pubkey on the stack twice.
-  Do not "symmetrize" this macro; the asymmetry is the real protocol.
 - **`OP_CHECKLOCKTIMEVERIFY` is not a BSV opcode, so `LOCK` is wrong for this
   protocol.** BSV has no timelock opcode semantics: nLockTime and nSequence are
   transaction-level fields only, and the opcode was never reinstated after
