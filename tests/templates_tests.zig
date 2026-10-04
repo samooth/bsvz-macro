@@ -239,10 +239,11 @@ test "templates: SIGIL_NFT needs a duplicated pubkey on the caller stack" {
     const allocator = testing.allocator;
     const project = "fadc8a4cb774ab05d31c5e5d03ec6c96290180b6";
     const p2pkh = "addfef217aed96c298b4c9ae35779d7489bed83f";
-    // The expansion starts with OP_HASH160 (not OP_DUP OP_HASH160), so the first
-    // hash consumes the top pubkey; the later OP_DUP then duplicates the
-    // signature, which OP_CHECKSIG rejects. Supplying the pubkey twice lets the
-    // covenant simulate. See AGENTS.md for the suspected transcription slip.
+    // The expansion starts with OP_HASH160 (not OP_DUP OP_HASH160), and that is
+    // correct: OP_HASH160 pops its operand, so the first hash consumes the
+    // pubkey and the later OP_DUP re-materializes it for the P2PKH check. The
+    // unlocking script must therefore leave the pubkey on the stack twice,
+    // which is what the witness of a real minting output does.
     const result = try bsvz_macro.compileWithUnlockingScript(
         allocator,
         "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"slur juice\"]",
@@ -264,6 +265,17 @@ test "templates: SIGIL_NFT needs a duplicated pubkey on the caller stack" {
     const asm_text = result.asm_text orelse return error.TestExpectedAsm;
     try testing.expect(std.mem.indexOf(u8, asm_text, "OP_RETURN") != null);
     try testing.expect(std.mem.indexOf(u8, asm_text, "OP_CHECKSIG") != null);
+
+    // The prefix through OP_CHECKSIG is byte-identical to a real mainnet Sigil
+    // minting output. It deliberately starts with OP_HASH160, not OP_DUP.
+    const expected_prefix = [_]u8{
+        0xa9, 0x14, 0xfa, 0xdc, 0x8a, 0x4c, 0xb7, 0x74, 0xab, 0x05,
+        0xd3, 0x1c, 0x5e, 0x5d, 0x03, 0xec, 0x6c, 0x96, 0x29, 0x01,
+        0x80, 0xb6, 0x88, 0x76, 0xa9, 0x14, 0xad, 0xdf, 0xef, 0x21,
+        0x7a, 0xed, 0x96, 0xc2, 0x98, 0xb4, 0xc9, 0xae, 0x35, 0x77,
+        0x9d, 0x74, 0x89, 0xbe, 0xd8, 0x3f, 0x88, 0xac,
+    };
+    try testing.expectEqualSlices(u8, &expected_prefix, result.bytecode[0..expected_prefix.len]);
 }
 
 test "templates: SIGIL_NFT rejects short project hash" {
