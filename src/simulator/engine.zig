@@ -10,7 +10,13 @@ pub const SimulationReport = struct {
     max_stack_height: u16,
     max_altstack_height: u16,
     final_stack: []const StackType,
+    /// False only when the script provably evaluates to false (an OP_RETURN
+    /// data carrier whose top of stack is empty or zero). True when the script
+    /// ran to completion or halted at OP_RETURN with non-falsy top of stack.
     is_valid: bool,
+    /// Set when execution halted early at OP_RETURN. Bytecode after that
+    /// offset is never evaluated, exactly as in consensus.
+    halted_at_op_return: bool = false,
 };
 
 pub const StackTransition = struct {
@@ -53,6 +59,29 @@ fn isNumeric(t: StackType) bool {
     return switch (t) {
         .integer, .bytes, .hash160, .hash256 => true,
         else => false,
+    };
+}
+
+/// BSV script truthiness of a stack item (see the BSV wiki on OP_RETURN):
+/// a script succeeds when the top of the stack is non-empty and non-zero.
+/// "Zero" includes a string of zero bytes, and an empty stack is false.
+///
+/// The engine is symbolic, so byte payloads are not retained for pushes
+/// wider than 8 bytes; those cases resolve to `.unknown` rather than being
+/// guessed. Only provably-false items report `.falsy`.
+pub const Truthiness = enum { truthy, falsy, unknown };
+
+pub fn truthiness(item: StackItem) Truthiness {
+    return switch (item.type) {
+        // No value is tracked for booleans produced by comparisons.
+        .bool => .unknown,
+        .integer => if (item.value) |v| (if (v == 0) .falsy else .truthy) else .unknown,
+        // An empty byte string is false; any non-empty one may be all zeroes,
+        // which we cannot see without the payload.
+        .bytes => |n| if (n == 0) .falsy else .unknown,
+        .hash160, .hash256 => .unknown,
+        .pubkey, .signature => .unknown,
+        .unknown => .unknown,
     };
 }
 
@@ -104,12 +133,13 @@ pub const SymbolicEngine = struct {
 
     pub fn simulateWithDiagnostics(self: *SymbolicEngine, bytecode: []const u8, max_stack: u16, diagnostics: ?*DiagnosticList) SimError!SimulationReport {
         var pc: u32 = 0;
+        var halted_at_op_return = false;
         while (pc < bytecode.len) {
             const op_byte = bytecode[pc];
             const op = Opcode.fromByte(op_byte);
 
             const pre_height = self.main_stack.height();
-            self.executeOpcode(op, bytecode, &pc, max_stack) catch |e| {
+            self.executeOpcode(op, bytecode, &pc, max_stack, &halted_at_op_return) catch |e| {
                 if (diagnostics) |diags| {
                     diags.append(.simulate, .@"error", "simulation error: {s} at opcode {s} (byte offset {d})", .{
                         .line = 1,
@@ -128,6 +158,24 @@ pub const SymbolicEngine = struct {
                 .pre_stack_height = pre_height,
                 .post_stack_height = post_height,
             });
+
+            if (halted_at_op_return) break;
+        }
+
+        // OP_RETURN halts execution and lets the top of the stack decide the
+        // outcome; an empty stack is false.
+        var is_valid = true;
+        if (halted_at_op_return) {
+            const t: Truthiness = if (self.main_stack.height() == 0) .falsy else truthiness(self.main_stack.items.items[self.main_stack.items.items.len - 1]);
+            is_valid = t != .falsy;
+            if (!is_valid and diagnostics != null) {
+                diagnostics.?.append(.simulate, .warning, "OP_RETURN data carrier is falsy (top of stack is empty or zero)", .{
+                    .line = 1,
+                    .column = 1,
+                    .offset = 0,
+                    .length = 1,
+                }, .{});
+            }
         }
 
         var final_stack = try self.allocator.alloc(StackType, self.main_stack.height());
@@ -139,11 +187,12 @@ pub const SymbolicEngine = struct {
             .max_stack_height = @intCast(self.main_stack.max_height),
             .max_altstack_height = @intCast(self.alt_stack.max_height),
             .final_stack = final_stack,
-            .is_valid = true,
+            .is_valid = is_valid,
+            .halted_at_op_return = halted_at_op_return,
         };
     }
 
-    fn executeOpcode(self: *SymbolicEngine, op: Opcode, bytecode: []const u8, pc: *u32, max_stack: u16) SimError!void {
+    fn executeOpcode(self: *SymbolicEngine, op: Opcode, bytecode: []const u8, pc: *u32, max_stack: u16, halted_at_op_return: *bool) SimError!void {
         const a = self.allocator;
         switch (op) {
             .OP_0 => try self.main_stack.push(a, .{ .type = StackType{ .integer = {} }, .value = 0 }),
@@ -420,11 +469,19 @@ pub const SymbolicEngine = struct {
                 }
             },
 
+            // OP_VERIFY consumes its operand but does not evaluate it here. The engine
+            // executes both arms of every OP_IF/OP_ELSE linearly, so operands
+            // inside conditional covenants are not modelled and enforcing
+            // truthiness would reject valid scripts (e.g. OPNS_LOCK). Kept
+            // for stack accounting only.
             .OP_VERIFY => {
                 const item = try self.main_stack.pop();
                 _ = item;
             },
-            .OP_RETURN => return SimError.VerifyFailed,
+            // OP_RETURN halts the script and leaves the stack untouched; the
+            // top of stack decides success. Validity is computed by the caller
+            // once execution stops, so nothing is popped here.
+            .OP_RETURN => halted_at_op_return.* = true,
             .OP_NOP, .OP_NOP1, .OP_NOP9, .OP_NOP10 => {},
             .OP_IF, .OP_NOTIF, .OP_ELSE, .OP_ENDIF => {
                 if (op == .OP_IF or op == .OP_NOTIF) {
@@ -687,4 +744,84 @@ test "OP_ROLL with an unknown depth preserves the stack height" {
 
     try testing.expectEqual(@as(usize, 3), report.final_stack.len);
     try testing.expect(report.final_stack[2] == .unknown);
+}
+
+test "OP_RETURN halts execution and skips trailing opcodes" {
+    const allocator = testing.allocator;
+    var engine = SymbolicEngine.init(allocator);
+    defer engine.deinit();
+
+    // OP_VERIFY would underflow on an empty stack, but it is never reached.
+    const bytecode = &[_]u8{ Opcode.OP_RETURN.toByte(), Opcode.OP_VERIFY.toByte() };
+    const report = try engine.simulate(bytecode, 1000);
+    defer allocator.free(report.final_stack);
+
+    try testing.expect(report.halted_at_op_return);
+    try testing.expectEqual(@as(usize, 0), report.final_stack.len);
+}
+
+test "OP_RETURN with non-zero top of stack is valid" {
+    const allocator = testing.allocator;
+    var engine = SymbolicEngine.init(allocator);
+    defer engine.deinit();
+
+    const bytecode = &[_]u8{ Opcode.OP_1.toByte(), Opcode.OP_RETURN.toByte() };
+    const report = try engine.simulate(bytecode, 1000);
+    defer allocator.free(report.final_stack);
+
+    try testing.expect(report.halted_at_op_return);
+    try testing.expect(report.is_valid);
+}
+
+test "OP_RETURN with zero top of stack is falsy" {
+    const allocator = testing.allocator;
+    var engine = SymbolicEngine.init(allocator);
+    defer engine.deinit();
+
+    const bytecode = &[_]u8{ Opcode.OP_0.toByte(), Opcode.OP_RETURN.toByte() };
+    const report = try engine.simulate(bytecode, 1000);
+    defer allocator.free(report.final_stack);
+
+    try testing.expect(report.halted_at_op_return);
+    try testing.expect(!report.is_valid);
+}
+
+test "OP_RETURN on an empty stack is falsy" {
+    const allocator = testing.allocator;
+    var engine = SymbolicEngine.init(allocator);
+    defer engine.deinit();
+
+    const bytecode = &[_]u8{Opcode.OP_RETURN.toByte()};
+    const report = try engine.simulate(bytecode, 1000);
+    defer allocator.free(report.final_stack);
+
+    try testing.expect(report.halted_at_op_return);
+    try testing.expect(!report.is_valid);
+}
+
+test "OP_RETURN leaves the stack untouched" {
+    const allocator = testing.allocator;
+    var engine = SymbolicEngine.init(allocator);
+    defer engine.deinit();
+
+    const bytecode = &[_]u8{
+        Opcode.OP_1.toByte(),
+        Opcode.OP_2.toByte(),
+        Opcode.OP_RETURN.toByte(),
+    };
+    const report = try engine.simulate(bytecode, 1000);
+    defer allocator.free(report.final_stack);
+
+    try testing.expectEqual(@as(usize, 2), report.final_stack.len);
+}
+
+test "truthiness classifies symbolic items" {
+    try testing.expect(truthiness(.{ .type = .integer, .value = 0 }) == .falsy);
+    try testing.expect(truthiness(.{ .type = .integer, .value = 1 }) == .truthy);
+    try testing.expect(truthiness(.{ .type = .{ .bytes = 0 } }) == .falsy);
+    // Payloads wider than 8 bytes are not retained, so their value is unknown.
+    try testing.expect(truthiness(.{ .type = .{ .bytes = 4 } }) == .unknown);
+    try testing.expect(truthiness(.{ .type = .hash160 }) == .unknown);
+    try testing.expect(truthiness(.{ .type = .unknown }) == .unknown);
+    try testing.expect(truthiness(.{ .type = .bool }) == .unknown);
 }

@@ -2,6 +2,8 @@ const std = @import("std");
 const bsvz_macro = @import("bsvz-macro");
 const templates = bsvz_macro.templates;
 const helpers = @import("helpers.zig");
+const test_data = @import("test_data.zig");
+const StackItem = bsvz_macro.StackItem;
 const testing = std.testing;
 
 // ── Inscription ─────────────────────────────────────────────────────────
@@ -124,14 +126,19 @@ test "templates: BSV20_MINT rejects zero amount" {
 
 test "templates: MAP_SET produces valid OP_RETURN script" {
     const allocator = testing.allocator;
-    const result = bsvz_macro.compile(allocator, "MAP_SET[\"app\", \"bsocial\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "MAP_SET[\"app\", \"bsocial\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[0]);
+    try testing.expect(result.is_standard);
 }
 
 test "templates: MAP_DEL produces valid OP_RETURN script" {
     const allocator = testing.allocator;
-    const result = bsvz_macro.compile(allocator, "MAP_DEL[\"app\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "MAP_DEL[\"app\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[0]);
 }
 
 // ── OrdLock ─────────────────────────────────────────────────────────────
@@ -151,23 +158,29 @@ test "templates: ORDLOCK rejects invalid pubkey hash length" {
 
 test "templates: B_ENCODE produces valid OP_RETURN script" {
     const allocator = testing.allocator;
-    const result = bsvz_macro.compile(allocator, "B_ENCODE[\"0x48656c6c6f\", \"text/plain\", \"utf-8\", \"hello.txt\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "B_ENCODE[\"0x48656c6c6f\", \"text/plain\", \"utf-8\", \"hello.txt\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[0]);
 }
 
 // ── OpNS ────────────────────────────────────────────────────────────────
 
 test "templates: OPNS_LOCK produces valid script with contract" {
     const allocator = testing.allocator;
-    const result = bsvz_macro.compile(allocator, "OPNS_LOCK[\"0xabababababababababababababababababababab\", \"test\", \"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "OPNS_LOCK[\"0xababababababababababababababababababababab\", \"test\", \"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expect(result.bytecode.len > 0);
 }
 
 test "templates: OPNS_INSCRIBE produces valid name inscription" {
     const allocator = testing.allocator;
     const owner = "abababababababababababababababababababab";
-    const result = bsvz_macro.compile(allocator, "OPNS_INSCRIBE[\"myname\", \"0x" ++ owner ++ "\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "OPNS_INSCRIBE[\"myname\", \"0x" ++ owner ++ "\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expect(result.bytecode.len > 0);
 }
 
 test "templates: OPNS_INSCRIBE rejects empty name" {
@@ -181,8 +194,10 @@ test "templates: BCAT_HEADER produces valid OP_RETURN script" {
     const allocator = testing.allocator;
     const txid1 = "abababababababababababababababababababababababababababababababab";
     const txid2 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
-    const result = bsvz_macro.compile(allocator, "BCAT_HEADER[\"info\", \"image/jpeg\", \"UTF-8\", \"photo.jpg\", \"gzip\", \"0x" ++ txid1 ++ txid2 ++ "\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "BCAT_HEADER[\"info\", \"image/jpeg\", \"UTF-8\", \"photo.jpg\", \"gzip\", \"0x" ++ txid1 ++ txid2 ++ "\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[0]);
 }
 
 test "templates: BCAT_HEADER rejects zero txids" {
@@ -198,8 +213,10 @@ test "templates: BCAT_HEADER rejects odd-length txid hex" {
 test "templates: BCAT_PART produces valid OP_RETURN script" {
     const allocator = testing.allocator;
     const chunk = "48656c6c6f20776f726c6421";
-    const result = bsvz_macro.compile(allocator, "BCAT_PART[\"0x" ++ chunk ++ "\"]", .{});
-    try testing.expectError(error.SimError, result);
+    const result = try bsvz_macro.compile(allocator, "BCAT_PART[\"0x" ++ chunk ++ "\"]", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(u8, 0x6a), result.bytecode[0]);
 }
 
 test "templates: BCAT_PART rejects empty data" {
@@ -216,6 +233,37 @@ test "templates: SIGIL_NFT produces valid script" {
     const metadata = "Slur Juice #262 - dark corner of space and time";
     const result = bsvz_macro.compile(allocator, "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"" ++ metadata ++ "\"]", .{});
     try testing.expectError(error.SimError, result);
+}
+
+test "templates: SIGIL_NFT needs a duplicated pubkey on the caller stack" {
+    const allocator = testing.allocator;
+    const project = "fadc8a4cb774ab05d31c5e5d03ec6c96290180b6";
+    const p2pkh = "addfef217aed96c298b4c9ae35779d7489bed83f";
+    // The expansion starts with OP_HASH160 (not OP_DUP OP_HASH160), so the first
+    // hash consumes the top pubkey; the later OP_DUP then duplicates the
+    // signature, which OP_CHECKSIG rejects. Supplying the pubkey twice lets the
+    // covenant simulate. See AGENTS.md for the suspected transcription slip.
+    const result = try bsvz_macro.compileWithUnlockingScript(
+        allocator,
+        "SIGIL_NFT[\"0x" ++ project ++ "\", \"0x" ++ p2pkh ++ "\", \"slur juice\"]",
+        .{ .emit_asm = true },
+        &[_]StackItem{
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .{ .bytes = 32 } },
+            .{ .type = .signature },
+            .{ .type = .pubkey },
+            .{ .type = .pubkey },
+        },
+    );
+    defer result.deinit(allocator);
+
+    const asm_text = result.asm_text orelse return error.TestExpectedAsm;
+    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_RETURN") != null);
+    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_CHECKSIG") != null);
 }
 
 test "templates: SIGIL_NFT rejects short project hash" {
@@ -277,11 +325,48 @@ test "templates: BSV21_DEPLOY is deterministic" {
 
 // ── STAS Token Protocol ──────────────────────────────────────────────────
 
-test "templates: STAS_CONTRACT fails simulation (OP_RETURN)" {
+test "templates: STAS_CONTRACT needs an unlocking signature" {
     const allocator = testing.allocator;
     const issuer_pkh = "aabbccdd00112233445566778899aabbccddeeff";
     const schema = "name=Test,decimals=8";
     try helpers.compileExpectError(allocator, "STAS_CONTRACT[\"" ++ issuer_pkh ++ "\", \"" ++ schema ++ "\"]", error.SimError);
+}
+
+test "templates: STAS_CONTRACT simulates with an unlocking signature" {
+    const allocator = testing.allocator;
+    const issuer_pkh = "aabbccdd00112233445566778899aabbccddeeff";
+    const result = try bsvz_macro.compileWithUnlockingScript(
+        allocator,
+        "STAS_CONTRACT[\"" ++ issuer_pkh ++ "\", \"name=Test,decimals=8\"]",
+        .{},
+        &[_]StackItem{
+            .{ .type = .signature },
+            .{ .type = .pubkey },
+        },
+    );
+    defer result.deinit(allocator);
+
+    try testing.expect(result.bytecode[0] == 0x76);
+    try testing.expect(result.is_standard);
+}
+
+test "templates: STAS_CONTRACT halts at OP_RETURN with an unlocking signature" {
+    const allocator = testing.allocator;
+    const issuer_pkh = "aabbccdd00112233445566778899aabbccddeeff";
+    const result = try bsvz_macro.compileWithUnlockingScript(
+        allocator,
+        "STAS_CONTRACT[\"" ++ issuer_pkh ++ "\", \"name=Test\"]",
+        .{ .emit_asm = true },
+        &[_]StackItem{
+            .{ .type = .signature },
+            .{ .type = .pubkey },
+        },
+    );
+    defer result.deinit(allocator);
+
+    const asm_text = result.asm_text orelse return error.TestExpectedAsm;
+    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_RETURN") != null);
+    try testing.expect(std.mem.indexOf(u8, asm_text, "OP_CHECKSIG") != null);
 }
 
 test "templates: STAS_CONTRACT rejects short issuer hash" {
@@ -289,7 +374,7 @@ test "templates: STAS_CONTRACT rejects short issuer hash" {
     try helpers.compileExpectError(allocator, "STAS_CONTRACT[\"aabb\", \"schema\"]", error.ExpandError);
 }
 
-test "templates: STAS_LOCK fails simulation (OP_RETURN)" {
+test "templates: STAS_LOCK needs an unlocking signature" {
     const allocator = testing.allocator;
     const dest_pkh = "aabbccdd00112233445566778899aabbccddeeff";
     const redemption_pkh = "1122334455667788990011223344556677889900";

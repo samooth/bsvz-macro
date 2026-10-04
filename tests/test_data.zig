@@ -7,6 +7,17 @@ const Opcode = bsvz.script.opcode.Opcode;
 // Test data builders for creating script sources.
 // These work with the public API and don't require access to internal AST types.
 
+// Well-known test key: the secp256k1 private key `1`, whose public key is the
+// curve generator G. Useful anywhere a test needs a real 33-byte compressed
+// pubkey without pulling in signing code.
+pub const test_privkey_one_hex = "0000000000000000000000000000000000000000000000000000000000000001";
+pub const test_pubkey_hex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+
+// Structurally valid DER signature fixture. The symbolic simulator only
+// type-checks signature operands; it never verifies ECDSA, so these bytes are a
+// shape fixture rather than a signature produced by `test_privkey_one_hex`.
+pub const test_sig_hex = "3045022100aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa022100bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb02";
+
 // Builder for creating a script source string from opcodes and values.
 pub const ScriptBuilder = struct {
     allocator: std.mem.Allocator,

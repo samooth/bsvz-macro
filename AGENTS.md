@@ -44,14 +44,23 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   `@import` it from the test file that needs it.
 - After editing test files, run `zig build test` and confirm exit 0 before
   considering work done.
-- **Test runner `--listen=-` workaround**: Zig 0.16.0 dev builds inject
-  `--listen=-` into every test binary via `lib/std/Build/Step/Compile.zig`.
-  In environments where the compiler-server pipe closes prematurely (e.g.
-  coding-chat terminal multiplexer), the runner panics with
-  `internal test runner failure: EndOfStream`. This repo replaces
-  `b.addRunArtifact(test)` with a custom `addTestStep` helper in
+- **Test runner `--listen=-` workaround**: Zig 0.16.0 injects `--listen=-` into
+  every test binary via `lib/std/Build/Step/Compile.zig` — this happens on the
+  **stable 0.16.0 release too**, not only on dev builds. The runner then fails
+  with `internal test runner failure: EndOfStream` wherever the compiler-server
+  pipe closes prematurely (e.g. a coding-chat terminal multiplexer). This repo
+  replaces `b.addRunArtifact(test)` with a custom `addTestStep` helper in
   `build.zig` that builds a `Step.Run` manually **without** `--listen=-`.
-  This keeps `zig build test` green without patching Zig.
+- **The `--listen=-` workaround is a correctness guard, not a convenience**:
+  with `b.addRunArtifact`, `zig build test` returned **exit 0 having executed
+  zero tests** (the runner died mid-run and the build system swallowed it), so
+  CI would go green without running anything. Never revert `addTestStep` to
+  `addRunArtifact` — if you must verify, compare the `...OK` count, not just
+  the exit code.
+- **Pin the toolchain**: use the stable compiler for builds and tests
+  (`zig version` must report a release, e.g. `0.16.0`, never `0.16.0-dev…`).
+  A dev build of the same nominal version is also present on some machines and
+  has different `--listen=-` and diagnostic behaviour.
 
 ## Adding tests (preferred patterns)
 - Use the helpers in `tests/helpers.zig`: `compileDefault`, `compileWith`,
@@ -64,6 +73,38 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   Given/When/Then phrasing for clarity.
 
 ## Known pitfalls (read before touching these areas)
+- **`OP_RETURN` is a halting data carrier, not an error.** Under BSV rules it
+  stops execution *leaving the stack as-is*, and the top of stack decides the
+  outcome (non-empty and non-zero ⇒ success). The engine models this: it sets
+  `SimulationReport.halted_at_op_return`, skips every trailing opcode, and
+  reports `is_valid` from `truthiness()` of the top item — it never returns
+  `SimError` for `OP_RETURN`. Truthiness is **tri-state** (`.truthy`/`.falsy`/`.unknown`):
+  byte payloads wider than 8 bytes are not retained, so they cannot be proven
+  all-zero and resolve to `.unknown`. If you add an opcode that needs
+  truthiness (`OP_IF`, `OP_NOTIF`, `OP_VERIFY` currently discard their operand
+  via `_ = item`), reuse `truthiness()` rather than re-deriving the rule.
+- **`OP_VERIFY` deliberately does *not* enforce truthiness.** The engine has no
+  branch tracking: `OP_IF`/`OP_ELSE`/`OP_ENDIF` pop their condition and both
+  arms then execute linearly. Enforcing `OP_VERIFY` therefore mis-reads
+  conditional covenants — `OPNS_LOCK`'s 5892-byte contract contains 20
+  `OP_VERIFY` opcodes whose operands are conditional state, and checking them
+  rejects a valid script. There is intentionally no `SimError.VerifyFailed`
+  variant: it was removed rather than left as a dead public error. Fixing this
+  requires real branch modelling, not a local change to `OP_VERIFY`.
+- **`SIGIL_NFT` needs a duplicated pubkey on the caller stack** (suspected
+  transcription slip). `sigilNftExpand` emits `OP_HASH160 <project> OP_EQUALVERIFY
+  OP_DUP OP_HASH160 <pkh> OP_EQUALVERIFY OP_CHECKSIG` — it starts with
+  `OP_HASH160` rather than `OP_DUP OP_HASH160`, so the first hash consumes the
+  pubkey and the later `OP_DUP` then duplicates the *signature*, which
+  `OP_CHECKSIG` rejects. Supplying the pubkey twice lets it simulate. Before
+  "fixing" it, confirm the real Sigil covenant byte-for-byte, since the emitted
+  script is consensus-critical.
+- **`OP_CHECKLOCKTIMEVERIFY` is still unmodelled**, so `LOCK` and `ORDLOCK`
+  fail with `SimError.InvalidOpcode`. This is a *different* gap from `OP_RETURN`
+  and needs transaction context (height/sequence), so do not "fix" it the same
+  way. Likewise `STAS_CONTRACT`/`STAS_LOCK`/`SIGIL_NFT` embed `OP_CHECKSIG`,
+  which rejects the pre-populated `.integer` items with `SimError.TypeMismatch`;
+  they need `compileWithUnlockingScript` supplying a signature and pubkey.
 - **`OP_PICK`/`OP_ROLL` depth model**: the simulator honors the popped depth
   (it tracks literal push values in `StackItem.value`). Because a macro is a
   *fragment*, the caller's stack is modeled as unbounded: reaching a depth below

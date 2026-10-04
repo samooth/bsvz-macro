@@ -53,12 +53,22 @@ test "validator: enforce_standardness false skips checks" {
     try testing.expect(result.is_standard);
 }
 
-test "validator: OP_RETURN causes error" {
+test "validator: OP_RETURN compiles as a data carrier" {
     const allocator = testing.allocator;
-    // OP_RETURN causes the simulator to fail
-    const result = bsvz_macro.compile(allocator, "OP_RETURN", .{});
-    // Should return some error (SimError or mapped to OutOfMemory)
-    try testing.expect(result == error.SimError or result == error.OutOfMemory or result == error.ValError);
+    // OP_RETURN halts the script and lets the top of the stack decide the
+    // outcome, so a bare OP_RETURN is a valid (falsy) data carrier, not an error.
+    const result = try bsvz_macro.compile(allocator, "OP_RETURN", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqualSlices(u8, &[_]u8{0x6a}, result.bytecode);
+}
+
+test "validator: OP_RETURN with non-empty payload stays valid" {
+    const allocator = testing.allocator;
+    const result = try bsvz_macro.compile(allocator, "OP_RETURN OP_1", .{});
+    defer result.deinit(allocator);
+
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x6a, 0x51 }, result.bytecode);
 }
 
 test "validator: large max_script_size allows big scripts" {

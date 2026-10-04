@@ -6,7 +6,6 @@ pub const SimError = error{
     StackOverflow,
     InvalidStackIndex,
     DivisionByZero,
-    VerifyFailed,
     InvalidOpcode,
     OutOfMemory,
 };
