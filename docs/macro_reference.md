@@ -226,9 +226,14 @@ Custom inscription with explicit prefix/suffix/marker bytes.
 - Expansion: `<prefix> OP_0 OP_IF "ord" OP_1 <content_type> OP_0 OP_RETURN <suffix> <marker>`
 
 ### LOCK[pkh_hex, block_height]
-CLTV time-locked pay-to-pubkey-hash lock.
+CLTV time-locked pay-to-pubkey-hash lock. **Invalid on Bitcoin SV.**
 - Arity: 2 (string 20-byte hex, integer)
 - Expansion: `<block_height> OP_CHECKLOCKTIMEVERIFY OP_DROP OP_DUP OP_HASH160 <20B-pkh> OP_EQUALVERIFY OP_CHECKSIG`
+- **Warning:** `OP_CHECKLOCKTIMEVERIFY` was never reinstated after Genesis. BSV
+  enforces nLockTime and nSequence as transaction-level fields, with no timelock
+  opcode semantics. This macro therefore cannot be spent on BSV and should be
+  dropped or reworked, not merely left unsupported by the simulator.
+- `ORDLOCK` is unrelated and does work: its prefix/suffix contain no `0xb1`.
 
 ### BSV21_DEPLOY[symbol, decimals, max_supply]
 Deploy a BSV-21 token with deploy+mint inscription.
@@ -300,6 +305,10 @@ Bcat part transaction (raw file chunk).
 
 ### SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]
 Sigil NFT locking script with project hash, pay-to-pubkey-hash, and metadata.
+Byte-exact against a verified mainnet minting output; see
+[`docs/SIGIL.md`](SIGIL.md) for the full reference. Note the covenant starts with
+`OP_HASH160`, **not** `OP_DUP OP_HASH160`: since `OP_HASH160` pops its operand,
+the unlocking script must leave the pubkey on the stack twice.
 - Arity: 3 (string 20-byte hex, string 20-byte hex, string JSON)
 - Expansion: `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>`
 

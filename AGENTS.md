@@ -83,28 +83,59 @@ zig build test -Doptimize=ReleaseSafe   # safety checks + stack traces
   all-zero and resolve to `.unknown`. If you add an opcode that needs
   truthiness (`OP_IF`, `OP_NOTIF`, `OP_VERIFY` currently discard their operand
   via `_ = item`), reuse `truthiness()` rather than re-deriving the rule.
-- **`OP_VERIFY` deliberately does *not* enforce truthiness.** The engine has no
-  branch tracking: `OP_IF`/`OP_ELSE`/`OP_ENDIF` pop their condition and both
-  arms then execute linearly. Enforcing `OP_VERIFY` therefore mis-reads
-  conditional covenants — `OPNS_LOCK`'s 5892-byte contract contains 20
-  `OP_VERIFY` opcodes whose operands are conditional state, and checking them
-  rejects a valid script. There is intentionally no `SimError.VerifyFailed`
-  variant: it was removed rather than left as a dead public error. Fixing this
-  requires real branch modelling, not a local change to `OP_VERIFY`.
-- **`SIGIL_NFT` needs a duplicated pubkey on the caller stack** (suspected
-  transcription slip). `sigilNftExpand` emits `OP_HASH160 <project> OP_EQUALVERIFY
-  OP_DUP OP_HASH160 <pkh> OP_EQUALVERIFY OP_CHECKSIG` — it starts with
-  `OP_HASH160` rather than `OP_DUP OP_HASH160`, so the first hash consumes the
-  pubkey and the later `OP_DUP` then duplicates the *signature*, which
-  `OP_CHECKSIG` rejects. Supplying the pubkey twice lets it simulate. Before
-  "fixing" it, confirm the real Sigil covenant byte-for-byte, since the emitted
-  script is consensus-critical.
-- **`OP_CHECKLOCKTIMEVERIFY` is still unmodelled**, so `LOCK` and `ORDLOCK`
-  fail with `SimError.InvalidOpcode`. This is a *different* gap from `OP_RETURN`
-  and needs transaction context (height/sequence), so do not "fix" it the same
-  way. Likewise `STAS_CONTRACT`/`STAS_LOCK`/`SIGIL_NFT` embed `OP_CHECKSIG`,
-  which rejects the pre-populated `.integer` items with `SimError.TypeMismatch`;
-  they need `compileWithUnlockingScript` supplying a signature and pubkey.
+- **`OP_VERIFY` deliberately does *not* enforce truthiness** in the symbolic
+  simulator. The engine has no branch tracking: `OP_IF`/`OP_ELSE`/`OP_ENDIF`
+  pop their condition and both arms then execute linearly. Enforcing
+  `OP_VERIFY` therefore mis-reads conditional covenants — `OPNS_LOCK`'s
+  5892-byte contract contains 20 `OP_VERIFY` opcodes whose operands are
+  conditional state, and checking them rejects a valid script. There is
+  intentionally no `SimError.VerifyFailed` variant: it was removed rather than
+  left as a dead public error. Do not "fix" this locally — it is a property of
+  the symbolic pass, not a missing check.
+- **Two engines exist, and bsvz is the authoritative one.** `src/simulator/`
+  is a *symbolic analysis pass*, not an interpreter: it exists because
+  `compile()` must analyze a bare fragment with no unlocking script, no
+  transaction and no UTXO, and because it cheaply yields `max_stack_height` for
+  the validator and stays deterministic for fuzzing. `bsvz`'s
+  `script/engine.zig` is the real interpreter and gets everything right
+  (`condition_stack` branching, byte-exact `isTruthy`, era-aware `OP_RETURN`,
+  enforcing `OP_VERIFY`).
+- **`src/simulator/bsvz_pass.zig` bridges the two.** When a caller supplies
+  unlocking items that carry real bytes, `evaluateWithUnlockingScript` (and the
+  public `bsvz_macro.evaluate`) delegate to `bsvz.script.engine.verifyScripts`
+  and return a `Verdict` of `valid`/`falsy`/`rejected`. Prefer that verdict over
+  the simulator's `is_valid` whenever it is non-null. It returns `null` when
+  the items are symbolic placeholders with no payload, since bsvz would then be
+  evaluating fiction.
+- **`flagsForOptions` must mirror the era mapping.** The pass derives bsvz
+  `ExecutionFlags` from `CompileOptions.effectiveEra()`, so `.satoshi`/`.bip`/
+  `.bch`/`.bsv_pre_genesis` map to `legacyReference()`, `.genesis` to
+  `postGenesisBsv()`, and `.chronicle` to `postChronicleBsv()`. This matters:
+  pre-Genesis `OP_RETURN` must be *rejected* (`ReturnEncountered`), not silently
+  accepted. If you add an era, add it here too.
+- **`bsvz` should never be mocked.** `AGENTS.md` already forbids stubs for it;
+  the bsvz pass deepens that dependency rather than reducing it.
+- **`SIGIL_NFT` is byte-correct — verified, not assumed.** `sigilNftExpand`
+  emits `OP_HASH160 <project> OP_EQUALVERIFY OP_DUP OP_HASH160 <pkh>
+  OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata>`, and its prefix is
+  byte-identical to a real mainnet Sigil minting output (project hash
+  `fadc8a4c…`, p2pkh `addfef21…`). The missing leading `OP_DUP` is **not** a
+  transcription slip: `OP_HASH160` pops its operand, so the first hash consumes
+  the pubkey and the second `OP_DUP` re-materializes it for the P2PKH check.
+  The unlocking script therefore has to leave the pubkey on the stack twice.
+  Do not "symmetrize" this macro; the asymmetry is the real protocol.
+- **`OP_CHECKLOCKTIMEVERIFY` is not a BSV opcode, so `LOCK` is wrong for this
+  protocol.** BSV has no timelock opcode semantics: nLockTime and nSequence are
+  transaction-level fields only, and the opcode was never reinstated after
+  Genesis. So `LOCK` must not be "modelled" by teaching the simulator about it —
+  the macro itself is invalid on Bitcoin SV and should be dropped or reworked.
+  `ORDLOCK` is a separate case and *does* work: its prefix/suffix contain no
+  `0xb1`, so it never depended on the opcode. Do not lump the two together.
+- **`STAS_CONTRACT`/`STAS_LOCK`/`SIGIL_NFT` embed `OP_CHECKSIG`**, which rejects
+  the pre-populated `.integer` items with `SimError.TypeMismatch`; they need
+  `compileWithUnlockingScript` supplying a signature and pubkey. For `SIGIL_NFT`
+  the pubkey is required **twice** — see `docs/SIGIL.md` for the byte-exact
+  mainnet reference.
 - **`OP_PICK`/`OP_ROLL` depth model**: the simulator honors the popped depth
   (it tracks literal push values in `StackItem.value`). Because a macro is a
   *fragment*, the caller's stack is modeled as unbounded: reaching a depth below
@@ -146,7 +177,8 @@ needed. Keep it in sync if dependency URLs/hashes or Zig version change.
 ## Docs
 - `README.md` — project overview, features, macros.
 - `docs/` — `blueprint.md`, `dsl_grammar.md`, `macro_reference.md`,
-  `article_analysis.md`, `bsvz-macro-instrucciones.md`, and `TESTING.md`
+  `article_analysis.md`, `bsvz-macro-instrucciones.md`, `PUSHTX.md`,
+  `SIGIL.md` (byte-exact mainnet Sigil reference), and `TESTING.md`
   (coverage + benchmark baselines).
 - `LESSONS_ZIG.md` — Zig‑specific and project‑specific lessons (read it when
   something builds but shouldn't, or fails for non‑obvious reasons).

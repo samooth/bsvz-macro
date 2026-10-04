@@ -246,7 +246,7 @@ Source DSL
  | `STAS_PUBKEY[hex]` | 1 | n/a | `<compressed_pubkey_push>` |
  | `INSCRIPTION[content_type, data]` | 2 | n/a | `OP_0 OP_IF "ord" OP_1 <content_type> <data> OP_ENDIF` |
  | `INSCRIPTION_FULL[envelope, content_type, suffix, flags]` | 4 | n/a | custom envelope + `OP_0 OP_IF "ord" OP_1 <content_type> <data> OP_ENDIF OP_RETURN <suffix> <flags>` |
- | `LOCK[pkh_hex, block_height]` | 2 | n/a | `OP_DUP OP_HASH160 <pkh> OP_EQUALVERIFY OP_1NEGATE OP_CHECKLOCKTIMEVERIFY OP_DROP OP_CHECKSIG` |
+ | `LOCK[pkh_hex, block_height]` | 2 | n/a | **Invalid on BSV** — `OP_CHECKLOCKTIMEVERIFY` was never reinstated after Genesis; BSV has transaction-level nLockTime only. Drop or rework. |
  | `BSV21_DEPLOY[symbol, decimals, max_supply]` | 3 | n/a | `OP_0 OP_IF "ord" OP_1 {"p":"bsv-21","op":"deploy","sym":"<symbol>","dec":"<decimals>","max":"<max_supply>"} OP_ENDIF` |
  | `BSV21_TRANSFER[token_id, amount]` | 2 | n/a | `OP_0 OP_IF "ord" OP_1 {"p":"bsv-21","op":"transfer","id":"<token_id>","amt":"<amount>"} OP_ENDIF` |
  | `BSV21_BURN[token_id, amount]` | 2 | n/a | `OP_0 OP_IF "ord" OP_1 {"p":"bsv-21","op":"burn","id":"<token_id>","amt":"<amount>"} OP_ENDIF` |
@@ -261,7 +261,7 @@ Source DSL
  | `OPNS_INSCRIBE[name, owner_script_hex]` | 2 | n/a | `<owner_script> OP_0 OP_IF "ord" OP_1 "application/op-ns" OP_0 <name> OP_ENDIF OP_RETURN "1opNS..." <genesis_outpoint>` |
  | `BCAT_HEADER[info, mime, charset, filename, flag, txids_hex]` | 6 | n/a | `OP_RETURN <BCAT_NAMESPACE> <info> <mime> <charset> <filename> <flag> <TX1> <TX2> ...` |
  | `BCAT_PART[data_hex]` | 1 | n/a | `OP_RETURN <BCAT_PART_NAMESPACE> <raw_data>` |
- | `SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]` | 3 | n/a | `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>` |
+ | `SIGIL_NFT[project_hash_hex, p2pkh_hash_hex, metadata_json]` | 3 | n/a | `OP_HASH160 <project_hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <p2pkh_hash> OP_EQUALVERIFY OP_CHECKSIG OP_RETURN <metadata_json>` (verified byte-exact vs mainnet; the pubkey must be on the caller stack twice — see [`docs/SIGIL.md`](docs/SIGIL.md)) |
  | `AIP_ENCODE[method, address, payload_hex]` | 3 | n/a | `<AIP_PREFIX> <method> <address> <payload>` |
  | `SIGMA_ENCODE[protocol, address, payload_hex, type]` | 4 | n/a | `<SIGMA_PREFIX> <protocol> <address> <payload> <type>` |
 
