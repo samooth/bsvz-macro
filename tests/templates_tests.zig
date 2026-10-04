@@ -30,10 +30,13 @@ test "templates: INSCRIPTION arity mismatch" {
     try helpers.compileExpectError(allocator, "INSCRIPTION[\"hello\"]", error.ExpandError);
 }
 
-// ── Lock (CLTV) ─────────────────────────────────────────────────────────
+// ── Lock (CLTV, not valid on BSV) ───────────────────────────────────────
 
-test "templates: LOCK produces valid CLTV script" {
+test "templates: LOCK is rejected: OP_CHECKLOCKTIMEVERIFY is not a BSV opcode" {
     const allocator = testing.allocator;
+    // The macro emits OP_CHECKLOCKTIMEVERIFY (0xb1), which was removed at the
+    // 2021 fork and never reinstated by Genesis, so the expansion cannot run on
+    // BSV. The macro is retained as a documented non-BSV artifact.
     const result = bsvz_macro.compile(allocator, "LOCK[\"0xabababababababababababababababababababab\", 800000]", .{});
     try testing.expectError(error.SimError, result);
 }
