@@ -410,4 +410,15 @@ pub fn build(b: *std.Build) void {
       });
       const run_templates_tests = addTestStep(b, templates_tests);
       test_step.dependOn(&run_templates_tests.step);
+
+const bsvz_pass_test_module = b.createModule(.{
+         .root_source_file = b.path("tests/bsvz_pass_tests.zig"),
+         .target = target,
+         .optimize = optimize,
+     });
+     bsvz_pass_test_module.addImport("bsvz-macro", macro_mod);
+     bsvz_pass_test_module.addImport("bsvz", bsvz_mod);
+     const bsvz_pass_tests = b.addTest(.{ .root_module = bsvz_pass_test_module });
+     const run_bsvz_pass_tests = addTestStep(b, bsvz_pass_tests);
+     test_step.dependOn(&run_bsvz_pass_tests.step);
 }

@@ -7,6 +7,7 @@ pub const expander = @import("expander/expander.zig");
 pub const prelude = @import("prelude.zig");
 pub const bolt = @import("bolt.zig");
 pub const simulator = @import("simulator/engine.zig");
+pub const bsvz_pass = @import("simulator/bsvz_pass.zig");
 pub const validator = @import("validator/bounds.zig");
 pub const encoder = @import("encoder/hex.zig");
 pub const templates = @import("templates.zig");
@@ -75,6 +76,21 @@ pub const DiagnosticList = diagnostics_mod.DiagnosticList;
 pub const SourceLocation = diagnostics_mod.SourceLocation;
 pub const Phase = diagnostics_mod.Phase;
 pub const Severity = diagnostics_mod.Severity;
+
+/// Authoritative validity, decided by bsvz's real interpreter instead of the
+/// symbolic simulator. Returns `null` when the caller has not supplied enough
+/// concrete bytes to build an unlocking script, in which case the symbolic pass
+/// remains authoritative. See `bsvz_pass.evaluateWithUnlockingScript`.
+pub fn evaluate(
+    allocator: std.mem.Allocator,
+    source: []const u8,
+    options: CompileOptions,
+    unlocking_items: []const StackItem,
+) MacroError!?bsvz_pass.VerdictResult {
+    const expansion = compileWithUnlockingScript(allocator, source, options, unlocking_items) catch |e| return e;
+    defer expansion.deinit(allocator);
+    return bsvz_pass.evaluateWithUnlockingScript(allocator, expansion.bytecode, unlocking_items, options, null);
+}
 
 /// Compile while accumulating diagnostics with source locations. On failure
 /// the returned MacroError matches what `compile` would return; `diagnostics`
