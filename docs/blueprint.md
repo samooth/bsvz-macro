@@ -150,24 +150,24 @@ There are no network, I/O, or mandatory heap allocator dependencies. The core ca
 const std = @import("std");
 const bsvz = @import("bsvz");
 
-/// Resultado de una expansion: bytecode + metadatos de auditoria
+/// Expansion result: bytecode + audit metadata
 pub const MacroExpansion = struct {
-    bytecode: []const u8,           // Owned por el allocator pasado
-    asm: []const u8,                // Representacion ASM (opcional, owned)
-    hash: [32]u8,                  // hash256(source + params) para reproducibilidad
-    opcode_count: u32,             // Numero de opcodes emitidos
-    byte_length: u32,              // Longitud en bytes
-    max_stack_height: u16,         // Altura maxima del stack simulado
-    is_standard: bool,             // Cumple reglas de policy (<=201 opcodes, etc.)
+    bytecode: []const u8,           // Owned by the passed allocator
+    asm: []const u8,                // ASM representation (optional, owned)
+    hash: [32]u8,                  // hash256(source + params) for reproducibility
+    opcode_count: u32,             // Number of emitted opcodes
+    byte_length: u32,              // Length in bytes
+    max_stack_height: u16,         // Maximum simulated stack height
+    is_standard: bool,             // Meets policy rules (<= 201 opcodes, etc.)
 };
 
-/// Configuracion del compilador
+/// Compiler configuration
 pub const CompileOptions = struct {
     target: Target = .bsv_mainnet,  // .bsv_mainnet, .bsv_testnet, .btc_strict
     enforce_standardness: bool = true,
-    max_script_size: u32 = 10_000,  // Consenso BSV: 10KB; policy: 10MB configurable
+    max_script_size: u32 = 10_000,  // BSV consensus: 10KB; policy: 10MB configurable
     max_stack_elements: u16 = 1_000,
-    max_push_size: u16 = 520,       // Policy limit; BSV consenso: ilimitado (32MB Chronicle)
+    max_push_size: u16 = 520,       // Policy limit; BSV consensus: unlimited (32MB Chronicle)
     emit_asm: bool = false,         // Generar representacion ASM ademas de bytecode
 };
 
@@ -197,8 +197,8 @@ pub fn compile(
 /// El source debe ser conocido en compile-time de Zig.
 pub fn compileComptime(comptime source: []const u8, comptime options: CompileOptions) MacroError!MacroExpansion;
 
-/// Verifica simbolicamente que el bytecode tiene efecto de stack valido.
-/// Util para validar scripts generados externamente.
+/// Symbolically verifies that the bytecode has a valid stack effect.
+/// Useful for validating externally generated scripts.
 pub fn validateStack(
     allocator: std.mem.Allocator,
     bytecode: []const u8,

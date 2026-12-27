@@ -133,14 +133,14 @@ bsvz-macro/
 
 | Dependencia | Versión | Uso |
 |---|---|---|
-| `bsvz` | `^0.x` | ScriptEngine para validación simbolica; opcodes; hashing |
+| `bsvz` | `^0.x` | ScriptEngine para validación simbólica; opcodes; hashing |
 | `zig-wallet-toolbox` | `^0.x` | Integración wallet: KeyManager, TxBuilder, Signer |
 
 No hay dependencias de red, I/O, ni allocators de heap obligatorios. El core puede correr con `std.heap.stackFallback` o `std.heap.FixedBufferAllocator`.
 
 ---
 
-## 3. API Publica (lib.zig)
+## 3. API Pública (lib.zig)
 
 ### 3.1 Tipos principales
 
@@ -150,24 +150,24 @@ No hay dependencias de red, I/O, ni allocators de heap obligatorios. El core pue
 const std = @import("std");
 const bsvz = @import("bsvz");
 
-/// Resultado de una expansion: bytecode + metadatos de auditoria
+/// Resultado de una expansión: bytecode + metadatos de auditoría
 pub const MacroExpansion = struct {
     bytecode: []const u8,           // Owned por el allocator pasado
-    asm: []const u8,                // Representacion ASM (opcional, owned)
+    asm: []const u8,                // Representación ASM (opcional, owned)
     hash: [32]u8,                  // hash256(source + params) para reproducibilidad
-    opcode_count: u32,             // Numero de opcodes emitidos
+    opcode_count: u32,             // Número de opcodes emitidos
     byte_length: u32,              // Longitud en bytes
-    max_stack_height: u16,         // Altura maxima del stack simulado
+    max_stack_height: u16,         // Altura máxima de la pila simulada
     is_standard: bool,             // Cumple reglas de policy (<=201 opcodes, etc.)
 };
 
-/// Configuracion del compilador
+/// Configuración del compilador
 pub const CompileOptions = struct {
     target: Target = .bsv_mainnet,  // .bsv_mainnet, .bsv_testnet, .btc_strict
     enforce_standardness: bool = true,
     max_script_size: u32 = 10_000,  // Consenso BSV: 10KB; policy: 10MB configurable
     max_stack_elements: u16 = 1_000,
-    max_push_size: u16 = 520,       // Policy limit; BSV consenso: ilimitado (32MB Chronicle)
+    max_push_size: u16 = 520,       // Límite de policy; consenso BSV: ilimitado (32MB Chronicle)
     emit_asm: bool = false,         // Generar representacion ASM ademas de bytecode
 };
 
@@ -197,8 +197,8 @@ pub fn compile(
 /// El source debe ser conocido en compile-time de Zig.
 pub fn compileComptime(comptime source: []const u8, comptime options: CompileOptions) MacroError!MacroExpansion;
 
-/// Verifica simbolicamente que el bytecode tiene efecto de stack valido.
-/// Util para validar scripts generados externamente.
+/// Verifica simbólicamente que el bytecode tiene un efecto de pila válida.
+/// Útil para validar scripts generados externamente.
 pub fn validateStack(
     allocator: std.mem.Allocator,
     bytecode: []const u8,
@@ -497,7 +497,7 @@ pub const StackTransition = struct {
 ```
 
 **Algoritmo:**
-- Ejecutar simbolicamente opcode por opcode
+- Ejecutar simbólicamente opcode por opcode
 - Cada opcode tiene una firma de tipo: `fn(opcode, &main_stack, &alt_stack) SimError!void`
 - `OP_ADD`: pop integer, pop integer, push integer
 - `OP_DUP`: peek top, push duplicate
@@ -579,7 +579,7 @@ const contract = comptime bsvz_macro.compileComptime(
 
 **Ventajas:**
 - Zero allocation en runtime
-- Validación simbolica en compile-time de Zig
+- Validación simbólica en compile-time de Zig
 - Bytecode incrustado en `.rodata`; sin parsing ni expansión en runtime
 - Ideal para contratos template (tokens PELS, covenants fijos)
 
@@ -664,7 +664,7 @@ pub fn verifyAgainstBsvz(
 1. Escribir source macro
 2. Expandir con bsvz-macro
 3. Ejecutar en bsvz ScriptEngine con stack simulado
-4. Comparar resultado con la simulacion simbolica de bsvz-macro
+4. Comparar resultado con la simulación simbólica de bsvz-macro
 5. Si difieren: bug en el expander o en el engine
 
 ### 6.2 Con zig-wallet-toolbox
