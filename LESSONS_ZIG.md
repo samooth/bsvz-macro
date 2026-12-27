@@ -1,3 +1,5 @@
+**English** · [Español](LESSONS_ZIG.es.md)
+
 # Lessons Learned Working with Zig on bsvz-macro
 
 ## Dependencies Are Fetched From GitHub

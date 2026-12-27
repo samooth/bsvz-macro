@@ -1,3 +1,5 @@
+**English** · [Español](TESTING.es.md)
+
 # Testing Guide
 
 This document describes how to run, cover, and benchmark the `bsvz-macro` test

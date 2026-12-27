@@ -1,3 +1,5 @@
+**English** · [Español](PUSHTX_ARTICLE_REPORT.es.md)
+
 # Report: OP_CHECKSIG beyond signature validation: covenants, transaction introspection and PUSHTX
 
 **Source**: https://hackmd.io/@federicobarbacovi/By6zkFmfyl  

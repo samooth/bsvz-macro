@@ -1,12 +1,14 @@
+**English** · [Español](macro_reference.es.md)
+
 # bsvz-macro Reference
 
 ## Canonical Macros
 
 ### OP_XSWAP[n]
-Swap the top stack item with the item at depth n.
+Swap the top stack item with the n-th item from the top.
 - Arity: 1 (integer)
-- Stack: [..., x0, xn] -> [..., xn, x0]
-- Expansion: PUSH(n-1) PICK PUSH(n-1) ROLL SWAP DROP
+- Stack: [..., xn, ..., x0] -> [..., x0, ..., xn] (top is rightmost)
+- Expansion: ROLL(n-2) repeated (n-2) times, then ROLL(n-1)
 
 ### OP_XDROP[n]
 Drop the item at depth n.
@@ -23,7 +25,7 @@ Rotate the item at depth n to the top.
 ### OP_HASHCAT
 Concatenate top item with its SHA256 hash.
 - Arity: 0
-- Stack: [x] -> [x || SHA256(x)]
+- Stack: [x] -> [SHA256(x) || x]
 - Expansion: DUP SHA256 SWAP CAT
 
 ### IFDUP
@@ -36,7 +38,7 @@ Duplicate top item if it is truthy.
 Safe division with zero-check.
 - Arity: 0
 - Stack: [a, b] -> [a / b]
-- Expansion: SWAP DUP 0NOTEQUAL VERIFY DIV
+- Expansion: DUP 0NOTEQUAL VERIFY DIV
 
 ### RANGE_CHECK[min, max]
 Verify top item is within range [min, max].
@@ -107,7 +109,7 @@ Alt-stack variant of `PUSHTX_TODER` (WP1605 §1.4): `PUSHTX_TOCANONICAL_FAST` + 
 ### PUSHTX_SIGN[sighash_flag]
 PUSHTX [sign] block per WP1605 §1.1, using the k = a = 1 optimisation. Computes a deterministic signature over the message hash z on top of the stack. The sighash flag is appended to the DER signature together with the compressed public key (0x02 || Gx), ready for OP_CHECKSIG.
 - Arity: 1 (integer sighash flag, e.g. 1 for SIGHASH_ALL, 0x83 for SINGLE|ANYONECANPAY)
-- Stack: [z] -> [DER(r,s) || sighash || Gcomp]
+- Stack: [z] -> [DER(r,s) || sighash, Gcomp]
 - Expansion: HASH256 <Gx> ADD <n> MOD PUSHTX_TODER <sighash> CAT <0x02||Gx> CAT
 
 ### PUSHTX_SIGN_FAST[sighash_flag]

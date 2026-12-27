@@ -1,3 +1,5 @@
+**English** · [Español](SIGIL.es.md)
+
 # Sigil NFT — verified mainnet reference
 
 Reference data for the `SIGIL_NFT` template macro, verified byte-for-byte and

@@ -1,3 +1,5 @@
+**English** · [Español](AGENTS.es.md)
+
 # AGENTS.md — Developer Guide for bsvz-macro
 
 Atemporal guidance for anyone (human or automated agent) working in this

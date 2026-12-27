@@ -1,3 +1,5 @@
+**English** · [Español](README.es.md)
+
 # bsvz-macro
 
 > **Zero-Cost Macro Assembler for Bitcoin Script (BSV)**  
@@ -55,7 +57,7 @@ defer result.deinit(allocator);
 
 // Comptime compilation — zero runtime cost
 const contract = comptime bsvz_macro.compileComptime(
-    "LOOP[5]{ OP_<i> OP_DUP OP_MUL }",
+     "LOOP[5]{ <i> OP_DUP OP_MUL }",
     .{ .target = .bsv_mainnet },
 ) catch unreachable;
 ```
@@ -139,7 +141,7 @@ pub fn main() !void {
 
 ```zig
 const result = try bsvz_macro.compile(allocator,
-    "LOOP[3]{ OP_<i> OP_ADD }", .{});
+    "LOOP[3]{ <i> OP_ADD }", .{});
 // Expands to: OP_0 OP_ADD OP_1 OP_ADD OP_2 OP_ADD
 ```
 
@@ -204,12 +206,12 @@ Source DSL
 
 | Macro | Arity | Stack Effect | Expansion |
 |---|---|---|---|
-| `OP_XSWAP[n]` | 1 | `[..., x0, xn]` → `[..., xn, x0]` | `PUSH(n-1) PICK PUSH(n-1) ROLL SWAP DROP` |
+| `OP_XSWAP[n]` | 1 | `[..., xn, ..., x0]` → `[..., x0, ..., xn]` | `ROLL(n-2)` repeated `(n-2)` times, then `ROLL(n-1)` |
 | `OP_XDROP[n]` | 1 | `[..., x0, xn]` → `[...]` | `PUSH(n-1) ROLL DROP` |
 | `OP_XROT[n]` | 1 | `[..., x0, xn]` → `[xn, ..., x0]` | `PUSH(n-1) ROLL` |
-| `OP_HASHCAT` | 0 | `[x]` → `[x \|\| SHA256(x)]` | `DUP SHA256 SWAP CAT` |
+| `OP_HASHCAT` | 0 | `[x]` → `[SHA256(x) \|\| x]` | `DUP SHA256 SWAP CAT` |
 | `IFDUP` | 0 | `[x]` → `[x]` or `[x, x]` | `DUP IF { DUP } ENDIF` |
-| `SAFE_DIV` | 0 | `[a, b]` → `[a / b]` | `SWAP DUP 0NOTEQUAL VERIFY DIV` |
+| `SAFE_DIV` | 0 | `[a, b]` → `[a / b]` | `DUP 0NOTEQUAL VERIFY DIV` |
 | `RANGE_CHECK[min,max]` | 2 | `[x]` → `[]` | `DUP min GE SWAP max LE BOOLAND VERIFY` |
 | `P2PKH_FROM_PUBKEY` | 0 | `[sig, pubkey]` → `[]` | `DUP HASH160 <20b> EQUALVERIFY CHECKSIG` |
 | `VERIFY_ALL[n]` | 1 | `[b1...bn]` → `[]` | `BOOLAND...VERIFY` |

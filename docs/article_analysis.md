@@ -1,100 +1,102 @@
-# Macro Expansion en Bitcoin Script
-## Resumen y Analisis del articulo de Substack
+**English** · [Español](article_analysis.es.md)
 
-> **Titulo original:** Macro Expansion in Bitcoin Script  
-> **Autor:** Craig Wright (publicado en [Substack](https://singulargrit.substack.com/p/macro-expansion-in-bitcoin-script))  
-> **Fecha de lectura:** Agosto 2026  
-> **Enfoque:** Teoria de automatas, compiladores wallet-side, y computacion estatica en Bitcoin Script
+# Macro Expansion in Bitcoin Script
+## Summary and Analysis of the Substack Article
 
----
-
-## Tabla de Contenidos
-
-1. [Resumen Ejecutivo](#1-resumen-ejecutivo)
-2. [El Argumento Central: Script como 2PDA](#2-el-argumento-central-script-como-2pda)
-3. [La Solucion: Wallet-Side Macro Expansion](#3-la-solucion-wallet-side-macro-expansion)
-4. [Familia Canonica de Macros](#4-familia-canonica-de-macros)
-5. [Formalismo Matematico](#5-formalismo-matematico)
-6. [Algebra de Stack y Verificacion Simbolica](#6-algebra-de-stack-y-verificacion-simbolica)
-7. [Arquitectura del Compilador](#7-arquitectura-del-compilador)
-8. [Higiene y Boundedness](#8-higiene-y-boundedness)
-9. [Manejo de Errores](#9-manejo-de-errores)
-10. [Implicaciones para BSV](#10-implicaciones-para-bsv)
-11. [Critica y Limitaciones](#11-critica-y-limitaciones)
-12. [Conclusiones](#12-conclusiones)
+> **Original title:** Macro Expansion in Bitcoin Script  
+> **Author:** Craig Wright (published on [Substack](https://singulargrit.substack.com/p/macro-expansion-in-bitcoin-script))  
+> **Date read:** August 2026  
+> **Focus:** Automata theory, wallet-side compilers, and static computation in Bitcoin Script
 
 ---
 
-## 1. Resumen Ejecutivo
+## Table of Contents
 
-El [articulo](https://singulargrit.substack.com/p/macro-expansion-in-bitcoin-script) presenta una vision formal de Bitcoin Script no como un lenguaje limitado, sino como un **autómata de pila de dos stacks (2PDA)** — computacionalmente equivalente a una maquina de Turing, siempre y cuando todo el control de flujo sea **estaticamente acotado y desenrollado en tiempo de compilacion**.
+1. [Executive Summary](#1-executive-summary)
+2. [The Central Argument: Script as a 2PDA](#2-the-central-argument-script-as-a-2pda)
+3. [The Solution: Wallet-Side Macro Expansion](#3-the-solution-wallet-side-macro-expansion)
+4. [The Canonical Family of Macros](#4-the-canonical-family-of-macros)
+5. [Mathematical Formalism](#5-mathematical-formalism)
+6. [Stack Algebra and Symbolic Verification](#6-stack-algebra-and-symbolic-verification)
+7. [Compiler Architecture](#7-compiler-architecture)
+8. [Hygiene and Boundedness](#8-hygiene-and-boundedness)
+9. [Error Handling](#9-error-handling)
+10. [Implications for BSV](#10-implications-for-bsv)
+11. [Critique and Limitations](#11-critique-and-limitations)
+12. [Conclusions](#12-conclusions)
 
-La tesis practica es: en lugar de modificar el protocolo para anadir loops, recursion o nuevos opcodes, se traslada toda la complejidad al **wallet**, que funciona como un compilador macro-expansor. El wallet transforma un lenguaje simbolico de alto nivel (macros parametrizados) en secuencias planas de opcodes legacy. El nodo nunca ve un macro; solo ejecuta bytecode estatico, aciclico y determinista.
+---
+
+## 1. Executive Summary
+
+The [article](https://singulargrit.substack.com/p/macro-expansion-in-bitcoin-script) presents a formal view of Bitcoin Script not as a limited language, but as a **two-stack pushdown automaton (2PDA)** — computationally equivalent to a Turing machine, provided all control flow is **statically bounded and unrolled at compile time**.
+
+The practical thesis is: instead of modifying the protocol to add loops, recursion, or new opcodes, all the complexity is shifted to the **wallet**, which acts as a macro-expanding compiler. The wallet transforms a high-level symbolic language (parameterized macros) into flat sequences of legacy opcodes. The node never sees a macro; it only executes static, acyclic, deterministic bytecode.
 
 > *"You write the loop once, but emit it many times — fully expanded, and verifiable by the node interpreter as a static script."*
 
 ---
 
-## 2. El Argumento Central: Script como 2PDA
+## 2. The Central Argument: Script as a 2PDA
 
-### 2.1 El modelo de dos pilas
+### 2.1 The Two-Stack Model
 
-Bitcoin Script maneja dos estructuras LIFO durante la ejecucion:
+Bitcoin Script maintains two LIFO structures during execution:
 
-- **Main Stack (S):** La pila principal donde la mayoria de opcodes operan.
-- **Alt Stack (A):** Pila secundaria accesible via `OP_TOALTSTACK` y `OP_FROMALTSTACK`.
+- **Main Stack (S):** The main stack where most opcodes operate.
+- **Alt Stack (A):** Secondary stack accessible via `OP_TOALTSTACK` and `OP_FROMALTSTACK`.
 
-Desde la teoria de lenguajes formales, esta configuracion constituye un **two-stack pushdown automaton (2PDA)**. Un 2PDA es conocido por ser equivalente en poder computacional a una **maquina de Turing universal**.
+From formal language theory, this configuration constitutes a **two-stack pushdown automaton (2PDA)**. A 2PDA is known to be equivalent in computational power to a **universal Turing machine**.
 
-### 2.2 Por que es Turing-equivalente (condicionalmente)
+### 2.2 Why It Is Turing-Equivalent (Conditionally)
 
-La equivalencia funciona asi:
-- Una pila simula el **lado izquierdo** de la cinta de Turing.
-- La otra pila simula el **lado derecho** de la cinta.
-- Los movimientos del cabezal se simulan haciendo pop de una pila y push en la otra.
+The equivalence works as follows:
+- One stack simulates the **left side** of the Turing tape.
+- The other stack simulates the **right side** of the tape.
+- Head movements are simulated by popping from one stack and pushing onto the other.
 
-**Pero hay una condicion critica:** esta equivalencia solo se mantiene si todo el control de flujo es **estaticamente acotado**. No puede haber loops dinamicos, recursion en runtime, ni memoria no acotada. El "programa" debe tener una trayectoria fija y finita para cualquier input.
+**But there is a critical condition:** this equivalence holds only if all control flow is **statically bounded**. There can be no dynamic loops, runtime recursion, or unbounded memory. The "program" must have a fixed, finite path for any input.
 
-### 2.3 La restriccion de Bitcoin: intencionalmente total
+### 2.3 Bitcoin's Restriction: Intentionally Total
 
-Bitcoin impone limites estrictos que hacen la computacion **total** (siempre termina):
-- Tamano de script acotado (~10,000 bytes en BTC, 1GB en BSV consenso)
-- Stack limitado (~1,000 elementos)
-- Sin `OP_JUMP`, `OP_CALL`, `OP_LOOP`, `OP_RECURSE`
-- Evaluacion no interactiva: un solo programa contra un input de transaccion
+Bitcoin imposes strict limits that make computation **total** (always terminating):
+- Bounded script size (~10,000 bytes on BTC, 1GB in BSV consensus)
+- Bounded stack (~1,000 elements)
+- No `OP_JUMP`, `OP_CALL`, `OP_LOOP`, `OP_RECURSE`
+- Non-interactive evaluation: a single program against a transaction input
 
-El articulo argumenta que Bitcoin no esta "subpotenciado" — esta **intencionalmente total** sobre un espacio simbolico finito. La complejidad no se elimina; se traslada al compilador.
+The article argues that Bitcoin is not "underpowered" — it is **intentionally total** over a finite symbolic space. Complexity is not eliminated; it is shifted to the compiler.
 
-### 2.4 Analogia con hardware
+### 2.4 Hardware Analogy
 
-El autor compara este modelo con:
-- **FPGAs:** donde el disenador escribe logica estructurada que se sintetiza en un circuito fisico estatico.
-- **zk-SNARKs:** donde un programa se "desenrolla" en un circuito aritmetico aciclico.
+The author compares this model to:
+- **FPGAs:** where the designer writes structured logic that is synthesized into a static physical circuit.
+- **zk-SNARKs:** where a program is "unrolled" into an acyclic arithmetic circuit.
 
-En ambos casos, la expresividad se logra mediante **transformacion estatica**, no extension dinamica del runtime.
+In both cases, expressiveness is achieved through **static transformation**, not dynamic extension of the runtime.
 
 ---
 
-## 3. La Solucion: Wallet-Side Macro Expansion
+## 3. The Solution: Wallet-Side Macro Expansion
 
-### 3.1 Separacion de responsabilidades
+### 3.1 Separation of Responsibilities
 
-| Componente | Rol | Complejidad |
+| Component | Role | Complexity |
 |---|---|---|
-| **Wallet / Compilador** | Macro expansion, verificacion simbolica, generacion de bytecode | Alta (abstraccion, estructura, logica) |
-| **Nodo / ScriptEngine** | Ejecucion de opcodes legacy, validacion de consenso | Baja (determinista, aciclico, finito) |
+| **Wallet / Compiler** | Macro expansion, symbolic verification, bytecode generation | High (abstraction, structure, logic) |
+| **Node / ScriptEngine** | Legacy opcode execution, consensus validation | Low (deterministic, acyclic, finite) |
 
-El wallet es donde ocurre toda la "computacion simbolica". El nodo solo valida transiciones de estado finitas.
+The wallet is where all the "symbolic computation" happens. The node only validates finite state transitions.
 
-### 3.2 El loop como desenrollado estatico
+### 3.2 The Loop as Static Unrolling
 
-En lugar de:
+Instead of:
 ```
 for i in 0..n:
     body(i)
 ```
 
-El compilador emite:
+The compiler emits:
 ```
 body(0)
 body(1)
@@ -103,24 +105,24 @@ body(2)
 body(n-1)
 ```
 
-Cada `body(i)` es una secuencia concreta de opcodes. El resultado es un **grafo aciclico de flujo de datos** (DAG), no un programa con control dinamico.
+Each `body(i)` is a concrete sequence of opcodes. The result is an **acyclic data-flow graph** (DAG), not a program with dynamic control.
 
-### 3.3 Propiedades del modelo
+### 3.3 Properties of the Model
 
-- **Inmutabilidad del protocolo:** No se necesitan forks, soft-forks ni nuevos opcodes.
-- **Compatibilidad total:** El bytecode expandido es indistinguible de Script escrito a mano.
-- **Verificabilidad:** Se puede publicar el source macro + parametros, y cualquiera puede reproducir el bytecode.
-- **Determinismo:** Mismo source + mismos parametros = mismo bytecode, bit a bit.
+- **Protocol immutability:** No forks, soft forks, or new opcodes are needed.
+- **Full compatibility:** The expanded bytecode is indistinguishable from hand-written Script.
+- **Verifiability:** The macro source + parameters can be published, and anyone can reproduce the bytecode.
+- **Determinism:** Same source + same parameters = same bytecode, bit for bit.
 
 ---
 
-## 4. Familia Canonica de Macros
+## 4. The Canonical Family of Macros
 
-El articulo define un conjunto minimo pero expresivo de macros que cubren las operaciones mas frecuentes en el diseno de contratos.
+The article defines a minimal but expressive set of macros covering the most frequent operations in contract design.
 
 ### 4.1 OP_XSWAP_n
 
-**Proposito:** Intercambiar el elemento superior del stack con el n-esimo elemento desde arriba.
+**Purpose:** Swap the top stack element with the n-th element from the top.
 
 **Expansion:**
 ```
@@ -130,16 +132,16 @@ OP_SWAP
 OP_DROP
 ```
 
-**Transformacion de stack (n=3):**
+**Stack transformation (n=3):**
 ```
 [a, b, c] -> [c, b, a]
 ```
 
-**Uso:** Reordenar operandos sin romper el determinismo del stack.
+**Use:** Reorder operands without breaking stack determinism.
 
 ### 4.2 OP_XDROP_n
 
-**Proposito:** Eliminar el n-esimo elemento desde arriba sin afectar el resto.
+**Purpose:** Remove the n-th element from the top without affecting the rest.
 
 **Expansion:**
 ```
@@ -147,34 +149,34 @@ PUSH(n-1) OP_ROLL
 OP_DROP
 ```
 
-**Transformacion de stack (n=4):**
+**Stack transformation (n=4):**
 ```
 [a, b, c, d] -> [a, b, c]
 ```
 
-**Uso:** Limpiar valores intermedios o de contexto.
+**Use:** Clean up intermediate or context values.
 
 ### 4.3 OP_XROT_n
 
-**Proposito:** Rotar el n-esimo elemento al tope, desplazando los elementos superiores hacia abajo.
+**Purpose:** Rotate the n-th element to the top, shifting the upper elements down.
 
 **Expansion:**
 ```
 PUSH(n-1) OP_ROLL
 ```
 
-**Transformacion de stack (n=5):**
+**Stack transformation (n=5):**
 ```
 [a, b, c, d, e] -> [e, a, b, c, d]
 ```
 
-**Uso:** Simular registros o slots de datos estructurados.
+**Use:** Simulate registers or structured-data slots.
 
 ### 4.4 OP_HASHCAT
 
-**Proposito:** Duplicar el elemento superior, calcular su hash, y concatenar el resultado al original.
+**Purpose:** Duplicate the top element, compute its hash, and concatenate the result to the original.
 
-**Expansion (BSV con OP_CAT habilitado):**
+**Expansion (BSV with OP_CAT enabled):**
 ```
 OP_DUP
 OP_SHA256
@@ -182,22 +184,22 @@ OP_SWAP
 OP_CAT
 ```
 
-**Transformacion:**
+**Transformation:**
 ```
 [x] -> [x || SHA256(x)]
 ```
 
-**Fallback (BTC donde OP_CAT esta deshabilitado):**
-- El compilador calcula `SHA256(x)` off-chain y emite dos `PUSHDATA` literales.
-- La concatenacion no es expresable en Script y debe manejarse estructuralmente.
+**Fallback (BTC where OP_CAT is disabled):**
+- The compiler computes `SHA256(x)` off-chain and emits two literal `PUSHDATA`s.
+- Concatenation is not expressible in Script and must be handled structurally.
 
-**Uso:** Token locking, address-derived commitments, binding de identidad.
+**Use:** Token locking, address-derived commitments, identity binding.
 
 ### 4.5 LOOP[n]{body(i)}
 
-**Proposito:** Repetir una plantilla `body(i)` exactamente `n` veces con sustitucion de parametros.
+**Purpose:** Repeat a `body(i)` template exactly `n` times with parameter substitution.
 
-**Ejemplo:**
+**Example:**
 ```
 LOOP[3]{ OP_<i> OP_DUP OP_MUL }
 ```
@@ -209,45 +211,45 @@ OP_1 OP_DUP OP_MUL
 OP_2 OP_DUP OP_MUL
 ```
 
-**Uso:** Iteracion estatica sobre estructuras tipo array, aritmetica por lotes, progresion de estado determinista.
+**Use:** Static iteration over array-like structures, batch arithmetic, deterministic state progression.
 
-### 4.6 Propiedades de la familia canonica
+### 4.6 Properties of the Canonical Family
 
-Cada macro es:
-- **Pura sintactica:** sin interpretacion en runtime
-- **Finita y aciclica:** termina sin condicionales ni jumps
-- **Parametrica sobre N:** acepta solo literales enteros no negativos
-- **Composable:** puede anidarse en cuerpos de loop u otros macros
-- **Legacy-safe:** emite solo opcodes del set base de 2009
+Each macro is:
+- **Purely syntactic:** no runtime interpretation
+- **Finite and acyclic:** terminates without conditionals or jumps
+- **Parametric over N:** accepts only non-negative integer literals
+- **Composable:** can be nested in loop bodies or other macros
+- **Legacy-safe:** emits only opcodes from the 2009 base set
 
 ---
 
-## 5. Formalismo Matematico
+## 5. Mathematical Formalism
 
-### 5.1 Definicion de macro
+### 5.1 Macro Definition
 
-Un macro **M** se define formalmente como una tripleta:
+A macro **M** is formally defined as a triple:
 
 > **M = <sigma, pi, rho>**
 >
-> donde:
-> - **sigma** pertenece a Sigma: nombre simbolico (ej. "OP_XSWAP", "LOOP")
-> - **pi = [p1, p2, ..., pk]:** lista ordenada de parametros formales (enteros)
-> - **rho: Z^k -> Omega+:** funcion que mapea k-tuplas de enteros a secuencias finitas de opcodes
+> where:
+> - **sigma** belongs to Sigma: symbolic name (e.g. "OP_XSWAP", "LOOP")
+> - **pi = [p1, p2, ..., pk]:** ordered list of formal parameters (integers)
+> - **rho: Z^k -> Omega+:** function mapping k-tuples of integers to finite sequences of opcodes
 
-Omega es el conjunto de opcodes base de Bitcoin (2009). Omega+ es la clausura de Kleene (todas las secuencias finitas no vacias sobre Omega).
+Omega is the set of Bitcoin base opcodes (2009). Omega+ is the Kleene closure (all finite non-empty sequences over Omega).
 
-### 5.2 Restricciones de rho
+### 5.2 Constraints on rho
 
-Para que un macro sea valido, su funcion de expansion debe cumplir:
+For a macro to be valid, its expansion function must satisfy:
 
-1. **Totalidad:** rho termina en pasos finitos para toda entrada valida.
-2. **Expansion finita:** rho(n1,...,nk) devuelve una lista acotada por una constante estatica.
-3. **Validez de opcodes:** todos los elementos de la salida pertenecen a Omega.
-4. **Solidez de stack:** para precondicion P y postcondicion Q declaradas, la secuencia de opcodes transforma P en Q correctamente.
-5. **No-interactividad:** la expansion es stateless, sin side-effects, e independiente del orden de invocacion.
+1. **Totality:** rho terminates in finitely many steps for every valid input.
+2. **Finite expansion:** rho(n1,...,nk) returns a list bounded by a static constant.
+3. **Opcode validity:** all elements of the output belong to Omega.
+4. **Stack soundness:** for declared precondition P and postcondition Q, the opcode sequence correctly transforms P into Q.
+5. **Non-interactivity:** expansion is stateless, side-effect-free, and independent of invocation order.
 
-### 5.3 Ejemplo: OP_XDROP
+### 5.3 Example: OP_XDROP
 
 **M = OP_XDROP, pi = [n]**
 
@@ -255,20 +257,20 @@ Para que un macro sea valido, su funcion de expansion debe cumplir:
 rho(n) = [PUSH(n-1), OP_ROLL, OP_DROP]
 ```
 
-**Expansion de OP_XDROP_4:**
+**Expansion of OP_XDROP_4:**
 ```
 OP_3
 OP_ROLL
 OP_DROP
 ```
 
-Transforma `[a, b, c, d]` en `[a, b, c]`.
+Transforms `[a, b, c, d]` into `[a, b, c]`.
 
-### 5.4 Encoding de parametros
+### 5.4 Parameter Encoding
 
-Cuando un parametro entero se emite como push:
+When an integer parameter is emitted as a push:
 
-| Rango | Encoding |
+| Range | Encoding |
 |---|---|
 | 0 | OP_0 (0x00) |
 | 1-16 | OP_1..OP_16 (0x51..0x60) |
@@ -278,26 +280,26 @@ Cuando un parametro entero se emite como push:
 | 256-65535 | PUSHDATA2 + 2 bytes length |
 | > 65535 | PUSHDATA4 + 4 bytes length |
 
-El compilador selecciona siempre la representacion minimal.
+The compiler always selects the minimal representation.
 
 ---
 
-## 6. Algebra de Stack y Verificacion Simbolica
+## 6. Stack Algebra and Symbolic Verification
 
-### 6.1 Configuracion de ejecucion
+### 6.1 Execution Configuration
 
-El estado de ejecucion en cualquier paso es el par:
+The execution state at any step is the pair:
 
 > **C = (S, A)**
 >
 > S = [s0, s1, ..., sn-1] (main stack, s0 = top)
 > A = [a0, a1, ..., ak-1] (alt stack)
 
-Cada opcode **op** es una funcion parcial:
+Each opcode **op** is a partial function:
 
 > **f_op: C -> C'**
 
-### 6.2 Ejemplos de reescritura simbolica
+### 6.2 Examples of Symbolic Rewriting
 
 **OP_DUP:**
 ```
@@ -319,25 +321,25 @@ S = [n, s0, s1, ..., sn, ...]  =>  S' = [s1, ..., sn, s0]
 S = [x, y, ...]  =>  S' = [y, x, ...]
 ```
 
-### 6.3 Composicion de funciones
+### 6.3 Function Composition
 
-Para un macro M(n) que expande a `[op1, op2, ..., opk]`:
+For a macro M(n) that expands to `[op1, op2, ..., opk]`:
 
 > **f_M(n) = f_opk o f_op(k-1) o ... o f_op1**
 
-El compilador simboliza f_M(n) para verificar:
-- Que la profundidad del stack nunca sea insuficiente
-- Que el estado final del stack coincida con la postcondicion Q declarada
-- Que la altura maxima del stack no exceda limites de consenso
+The compiler symbolizes f_M(n) to verify:
+- That stack depth is never insufficient
+- That the final stack state matches the declared postcondition Q
+- That the maximum stack height does not exceed consensus limits
 
-### 6.4 Ejemplo de simulacion: OP_XSWAP_3
+### 6.4 Simulation Example: OP_XSWAP_3
 
-**Stack simbolico inicial:**
+**Initial symbolic stack:**
 ```
 S = [x0, x1, x2, x3, ..., xn]
 ```
 
-**Paso a paso:**
+**Step by step:**
 ```
 OP_2            -> [2, x0, x1, x2, x3, ..., xn]
 OP_PICK         -> [x2, x0, x1, x2, x3, ..., xn]
@@ -345,7 +347,7 @@ OP_2            -> [2, x2, x0, x1, x2, x3, ..., xn]
 OP_ROLL         -> [x0, x1, x2, x3, ..., xn, x2]  (wait, correction)
 ```
 
-**Correccion del articulo:**
+**Correction of the article:**
 ```
 OP_2 OP_PICK    -> [x2, x0, x1, x2, x3, ..., xn]
 OP_2 OP_ROLL    -> [x0, x1, x2, x3, ..., xn]  (x2 movido al top)
@@ -353,27 +355,27 @@ OP_SWAP         -> [x2, x1, x0, x3, ..., xn]
 OP_DROP         -> [x2, x1, x3, ..., xn]
 ```
 
-El motor simbolico rastrea cada transformacion intermedia y verifica que cada stack intermedio este bien formado.
+The symbolic engine tracks every intermediate transformation and verifies that every intermediate stack is well-formed.
 
-### 6.5 Metadatos de tipo por macro
+### 6.5 Per-Macro Type Metadata
 
-Cada macro lleva una especificacion de tipo:
+Each macro carries a type specification:
 
 > **M : P -> Q**
 
-Donde P es el stack simbolico esperado antes de la expansion y Q es el stack despues. Esto funciona como un sistema de tipos sobre el stack, donde cada macro es un morfismo entre "tipos de stack".
+Where P is the expected symbolic stack before expansion and Q is the stack after. This works as a type system over the stack, where each macro is a morphism between "stack types".
 
 ---
 
-## 7. Arquitectura del Compilador
+## 7. Compiler Architecture
 
-### 7.1 La tabla de macros (𝓜)
+### 7.1 The Macro Table (𝓜)
 
-Es un mapeo determinista y de solo lectura:
+It is a deterministic, read-only mapping:
 
 > **𝓜: Sigma -> <pi, rho>**
 
-Cada entrada define un esquema de expansion. Ejemplo de entrada:
+Each entry defines an expansion schema. Example entry:
 
 ```
 M["OP_XSWAP"] = (
@@ -382,7 +384,7 @@ M["OP_XSWAP"] = (
 )
 ```
 
-### 7.2 Algoritmo del expander (single-pass)
+### 7.2 Expander Algorithm (Single-Pass)
 
 ```
 Expand(S) -> Omega+
@@ -406,91 +408,91 @@ Output: O (opcode stream)
 3. Retornar O
 ```
 
-### 7.3 Propiedades del expander
+### 7.3 Properties of the Expander
 
-- **One-pass:** sin backtracking ni lookahead mas alla de la aridad del macro.
-- **Stateless:** no hay program counter, branching condicional, ni variables globales.
-- **Puro:** dado el mismo S y M, Expand(S) siempre produce el mismo O.
-- **Oblivious a semantica:** el expander no simula la maquina Script; solo hace sustitucion sintactica.
+- **One-pass:** no backtracking or lookahead beyond the macro's arity.
+- **Stateless:** no program counter, conditional branching, or global variables.
+- **Pure:** given the same S and M, Expand(S) always produces the same O.
+- **Semantics-oblivious:** the expander does not simulate the Script machine; it only performs syntactic substitution.
 
-### 7.4 Feature flags para multi-chain
+### 7.4 Feature Flags for Multi-Chain
 
-El compilador puede targetear diferentes redes mediante flags:
+The compiler can target different networks via flags:
 
-- **@bsv:** habilita OP_CAT, OP_SPLIT, OP_NUM2BIN, etc.
-- **@chronicle:** habilita OP_SUBSTR, OP_LSHIFTNUM, numeros de 32MB.
-- **@btc_strict:** deshabilita opcodes no presentes en BTC; emite error si se usan.
+- **@bsv:** enables OP_CAT, OP_SPLIT, OP_NUM2BIN, etc.
+- **@chronicle:** enables OP_SUBSTR, OP_LSHIFTNUM, 32MB numbers.
+- **@btc_strict:** disables opcodes absent from BTC; emits an error if they are used.
 
-Esto permite que el mismo source macro compile a bytecode valido para diferentes redes sin cambios de protocolo.
+This allows the same macro source to compile to valid bytecode for different networks without protocol changes.
 
 ---
 
-## 8. Higiene y Boundedness
+## 8. Hygiene and Boundedness
 
-### 8.1 Higiene (Hygiene)
+### 8.1 Hygiene
 
-El sistema de macros es higienico por construccion:
+The macro system is hygienic by construction:
 
-- **Scope aislado:** los parametros de un macro solo existen dentro de su template.
-- **Sin fugas de nombres:** un parametro `n` en `OP_XSWAP` y otro `n` en `OP_XDROP` son completamente independientes.
-- **Sin estado compartido:** no hay variables globales ni ambiente.
-- **Sin recursion:** la tabla de macros es un DAG; ciclos se detectan estaticamente.
-- **Evaluacion eager:** los argumentos se evaluan antes de pasarse al macro.
+- **Isolated scope:** a macro's parameters exist only within its template.
+- **No name leaks:** a parameter `n` in `OP_XSWAP` and another `n` in `OP_XDROP` are completely independent.
+- **No shared state:** no global variables or environment.
+- **No recursion:** the macro table is a DAG; cycles are detected statically.
+- **Eager evaluation:** arguments are evaluated before being passed to the macro.
 
-Esto garantiza **transparencia referencial:** la misma invocacion siempre expande al mismo opcode stream, independientemente del contexto circundante.
+This guarantees **referential transparency:** the same invocation always expands to the same opcode stream, regardless of the surrounding context.
 
-### 8.2 Boundedness (acotacion)
+### 8.2 Boundedness
 
-Toda expansion debe ser finita y acotada:
+Every expansion must be finite and bounded:
 
-| Restriccion | Descripcion |
+| Constraint | Description |
 |---|---|
-| **Sin recursion** | Macros no pueden invocarse a si mismos ni formar ciclos. |
-| **Loops finitos** | `LOOP[n]` expande exactamente n copias; n debe ser literal entero. |
-| **Script size** | Max 10,000 bytes (consenso BTC); 1GB (consenso BSV). |
-| **Opcode count** | Max 201 (standard relay); ilimitado (consenso BSV). |
-| **Stack height** | Max 1,000 elementos. |
+| **No recursion** | Macros cannot invoke themselves or form cycles. |
+| **Finite loops** | `LOOP[n]` expands to exactly n copies; n must be an integer literal. |
+| **Script size** | Max 10,000 bytes (BTC consensus); 1GB (BSV consensus). |
+| **Opcode count** | Max 201 (standard relay); unlimited (BSV consensus). |
+| **Stack height** | Max 1,000 elements. |
 | **Push size** | Max 520 bytes (policy); 32MB (Chronicle BSV). |
 
-El compilador mantiene un **ledger de expansion** y aborta si cualquier limite se excede.
+The compiler maintains an **expansion ledger** and aborts if any limit is exceeded.
 
-### 8.3 Terminacion garantizada
+### 8.3 Guaranteed Termination
 
-La expansion es un computo aciclico:
-- Cada token se visita una sola vez.
-- Cada sustitucion de macro es una funcion finita.
-- No hay computo en runtime.
-- El script de salida es finito, bien formado, y valido bajo opcodes legacy.
+Expansion is an acyclic computation:
+- Each token is visited once.
+- Each macro substitution is a finite function.
+- There is no runtime computation.
+- The output script is finite, well-formed, and valid under legacy opcodes.
 
-Por induccion estructural, el expander siempre termina para cualquier input valido.
+By structural induction, the expander always terminates for any valid input.
 
 ---
 
-## 9. Manejo de Errores
+## 9. Error Handling
 
-### 9.1 Filosofia: fail-fast, no undefined behavior
+### 9.1 Philosophy: Fail-Fast, No Undefined Behavior
 
-El compilador es una **funcion parcial que es total sobre el dominio valido**. Para todo input invalido, retorna ⊥ (rechazo) en lugar de emitir bytecode parcial o incorrecto.
+The compiler is a **partial function that is total over the valid domain**. For every invalid input, it returns ⊥ (rejection) rather than emitting partial or incorrect bytecode.
 
-> *"Es mejor no emitir nada que emitir un script que los mineros puedan rechazar."*
+> *"It is better to emit nothing than to emit a script that miners can reject."*
 
-### 9.2 Categorias de error
+### 9.2 Error Categories
 
-| Error | Causa | Respuesta del compilador |
+| Error | Cause | Compiler response |
 |---|---|---|
-| **UnboundMacro** | Token no existe en 𝓜 | Abortar; sugerir macros similares (fuzzy match). |
-| **ArityMismatch** | Numero incorrecto de argumentos | Abortar; diagnosticar esperado vs recibido. |
-| **TypeError** | Argumento no entero, negativo donde no se permite, etc. | Abortar; especificar tipo esperado. |
-| **TemplateError** | La plantilla evalua a opcodes invalidos o pushes malformados | Abortar; reportar macro y argumentos. |
-| **OverflowError** | Script expandido excede 10KB (o policy limit) | Abortar; reportar tamano actual vs limite. |
-| **StackError** | Stack excederia 1,000 elementos durante simulacion | Abortar; reportar opcode y profundidad. |
+| **UnboundMacro** | Token does not exist in 𝓜 | Abort; suggest similar macros (fuzzy match). |
+| **ArityMismatch** | Incorrect number of arguments | Abort; diagnose expected vs. received. |
+| **TypeError** | Non-integer argument, negative where not allowed, etc. | Abort; specify expected type. |
+| **TemplateError** | Template evaluates to invalid opcodes or malformed pushes | Abort; report macro and arguments. |
+| **OverflowError** | Expanded script exceeds 10KB (or policy limit) | Abort; report current size vs. limit. |
+| **StackError** | Stack would exceed 1,000 elements during simulation | Abort; report opcode and depth. |
 
-### 9.3 Modos de compilacion
+### 9.3 Compilation Modes
 
-- **Fail-fast (default):** se detiene en el primer error. Requerido para wallets en produccion.
-- **Debug mode:** acumula todos los errores encontrados para ayudar al desarrollador.
+- **Fail-fast (default):** stops at the first error. Required for production wallets.
+- **Debug mode:** accumulates all errors found to help the developer.
 
-### 9.4 Diagnosticos estructurados
+### 9.4 Structured Diagnostics
 
 ```
 {
@@ -501,99 +503,99 @@ El compilador es una **funcion parcial que es total sobre el dominio valido**. P
 }
 ```
 
-Esto permite integracion con CI/CD, testing automatizado, y auditoria independiente.
+This enables CI/CD integration, automated testing, and independent auditing.
 
 ---
 
-## 10. Implicaciones para BSV
+## 10. Implications for BSV
 
-### 10.1 Alineacion natural
+### 10.1 Natural Alignment
 
-El articulo esta escrito desde una perspectiva general de Bitcoin Script, pero es **maximamente compatible** con BSV:
+The article is written from a general Bitcoin Script perspective, but it is **maximally compatible** with BSV:
 
-| Caracteristica del articulo | Como BSV la potencia |
+| Article feature | How BSV enhances it |
 |---|---|
-| Emision de opcodes legacy | BSV tiene todos los opcodes habilitados (incluyendo CAT, SPLIT, MUL, DIV). |
-| Scripts de tamano arbitrario | BSV consenso permite hasta 1GB; policy tipicamente 10MB. |
-| OP_CAT habilitado | BSV lo tiene nativo; no se necesita fallback de precalculo. |
-| Numeros grandes | Chronicle (2026) eleva el limite a 32MB, permitiendo aritmetica masiva on-chain. |
-| OTDA (0x20) | Mejora la robustez de preimages para PUSHTX, que es el siguiente paso despues de macros. |
+| Legacy opcode emission | BSV has all opcodes enabled (including CAT, SPLIT, MUL, DIV). |
+| Arbitrary-size scripts | BSV consensus allows up to 1GB; policy typically 10MB. |
+| OP_CAT enabled | BSV has it natively; no precomputation fallback is needed. |
+| Large numbers | Chronicle (2026) raises the limit to 32MB, enabling massive on-chain arithmetic. |
+| OTDA (0x20) | Improves preimage robustness for PUSHTX, which is the next step after macros. |
 
-### 10.2 Ventaja competitiva de BSV
+### 10.2 BSV's Competitive Advantage
 
-En BTC, el macro system esta severamente limitado:
-- OP_CAT deshabilitado -> OP_HASHCAT requiere precalculo off-chain.
-- Script size 10KB -> loops desenrollados muy pequenos.
-- Opcodes aritmeticos limitados -> no se pueden hacer calculos complejos.
+On BTC, the macro system is severely limited:
+- OP_CAT disabled -> OP_HASHCAT requires off-chain precomputation.
+- 10KB script size -> very small unrolled loops.
+- Limited arithmetic opcodes -> complex calculations cannot be done.
 
-En BSV, el mismo source macro puede expandir a scripts **ordenes de magnitud mas grandes y expresivos**, manteniendo la misma compatibilidad de validacion (el nodo sigue viendo solo opcodes legacy).
+On BSV, the same macro source can expand to scripts **orders of magnitude larger and more expressive**, while maintaining the same validation compatibility (the node still sees only legacy opcodes).
 
-### 10.3 Casos de uso en BSV
+### 10.3 Use Cases on BSV
 
-- **Tokens PELS:** El script se replica a si mismo en cada gasto; macros generan la logica de replicacion.
-- **Covenants:** Verificacion de outputs usando PUSHTX; macros construyen el preimage byte a byte.
-- **Verificacion STARK:** Numeros de 32MB permiten verificar pruebas de conocimiento cero directamente en Script.
-- **DRM on-chain:** Content Covenant + License Covenant con reglas de transferencia perpetuas.
+- **PELS tokens:** The script replicates itself on every spend; macros generate the replication logic.
+- **Covenants:** Output verification using PUSHTX; macros build the preimage byte by byte.
+- **STARK verification:** 32MB numbers allow zero-knowledge proofs to be verified directly in Script.
+- **On-chain DRM:** Content Covenant + License Covenant with perpetual transfer rules.
 
 ---
 
-## 11. Critica y Limitaciones
+## 11. Critique and Limitations
 
-### 11.1 Limitaciones inherentes al modelo
+### 11.1 Inherent Limitations of the Model
 
-1. **Input debe ser conocido en compile-time:** Si un parametro depende de datos solo disponibles en runtime (ej. altura de bloque actual), no puede ser argumento de un macro. Debe manejarse via `nLockTime` o logica condicional en Script (IF/ELSE), no en macros.
+1. **Input must be known at compile time:** If a parameter depends on data only available at runtime (e.g. current block height), it cannot be a macro argument. It must be handled via `nLockTime` or conditional logic in Script (IF/ELSE), not in macros.
 
-2. **Explosion de tamano:** Un loop con bound grande genera un script masivo. En BTC esto es impracticable; en BSV es viable pero costoso en fees.
+2. **Size explosion:** A loop with a large bound generates a massive script. On BTC this is impractical; on BSV it is viable but expensive in fees.
 
-3. **No reemplaza PUSHTX:** Los macros abstracen la manipulacion del stack, pero PUSHTX (firma in-script que ve la transaccion) requiere construccion byte-a-byte del preimage. Los macros pueden *ayudar* a generar ese bytecode, pero no eliminan la complejidad.
+3. **Does not replace PUSHTX:** Macros abstract stack manipulation, but PUSHTX (in-script signature that sees the transaction) requires byte-by-byte preimage construction. Macros can *help* generate that bytecode, but they do not eliminate the complexity.
 
-4. **Curva de aprendizaje:** Escribir macros correctos requiere entender el algebra de stack. No es "Solidity facil"; es un modelo de computacion diferente.
+4. **Learning curve:** Writing correct macros requires understanding stack algebra. It is not "easy Solidity"; it is a different model of computation.
 
-### 11.2 Limitaciones del articulo
+### 11.2 Limitations of the Article
 
-- **Sin implementacion concreta:** El articulo es teorico. No hay codigo fuente, repositorio, ni benchmarks.
-- **Sin tratamiento de OP_IF/ELSE:** El articulo menciona que el flujo condicional de Script (IF/ELSE) es estatico, pero no explica como los macros interactuan con ramas condicionales.
-- **Sin analisis de costo:** No discute cuanto mas caro (en satoshis/byte) es un script desenrollado vs uno dinamico.
-- **Sin referencia a sCrypt:** sCrypt ya hace algo muy similar (transpilacion de TypeScript a Script). El articulo no contrasta su approach con sCrypt.
+- **No concrete implementation:** The article is theoretical. There is no source code, repository, or benchmarks.
+- **No treatment of OP_IF/ELSE:** The article mentions that Script's conditional flow (IF/ELSE) is static, but does not explain how macros interact with conditional branches.
+- **No cost analysis:** It does not discuss how much more expensive (in satoshis/byte) an unrolled script is compared to a dynamic one.
+- **No reference to sCrypt:** sCrypt already does something very similar (transpiling TypeScript to Script). The article does not contrast its approach with sCrypt.
 
-### 11.3 Comparacion con sCrypt
+### 11.3 Comparison with sCrypt
 
-| Aspecto | Macro Expansion (articulo) | sCrypt |
+| Aspect | Macro Expansion (article) | sCrypt |
 |---|---|---|
-| **Lenguaje fuente** | DSL macro minimalista | TypeScript con decoradores |
-| **Compilador** | Wallet-side, single-pass | scrypt-ts (transpilador) |
-| **Output** | Opcode stream plano | Opcode stream plano |
-| **Verificacion** | Stack algebra simbolica | Type checking de TS + simulacion |
-| **Loops** | Unrolling estatico | Unrolling estatico |
-| **Estado** | Embebido en script (code+data) | Embebido en script (code+data) |
-| **Madurez** | Teorico / blueprint | Produccion (usado activamente) |
+| **Source language** | Minimalist macro DSL | TypeScript with decorators |
+| **Compiler** | Wallet-side, single-pass | scrypt-ts (transpiler) |
+| **Output** | Flat opcode stream | Flat opcode stream |
+| **Verification** | Symbolic stack algebra | TS type checking + simulation |
+| **Loops** | Static unrolling | Static unrolling |
+| **State** | Embedded in script (code+data) | Embedded in script (code+data) |
+| **Maturity** | Theoretical / blueprint | Production (actively used) |
 
-El articulo es valioso como **fundamentacion teorica** y como **especificacion de un compilador minimalista**, pero sCrypt ya cubre la necesidad practica en el ecosistema BSV.
+The article is valuable as a **theoretical foundation** and as a **specification of a minimalist compiler**, but sCrypt already covers the practical need in the BSV ecosystem.
 
 ---
 
-## 12. Conclusiones
+## 12. Conclusions
 
-### 12.1 Lo que el articulo logra
+### 12.1 What the Article Achieves
 
-1. **Formaliza Bitcoin Script como 2PDA:** Demuestra rigurosamente que Script no es "subpotenciado", sino intencionalmente total sobre un espacio finito.
+1. **Formalizes Bitcoin Script as a 2PDA:** It rigorously demonstrates that Script is not "underpowered", but intentionally total over a finite space.
 
-2. **Define un modelo de compilacion wallet-side:** Muestra que toda la complejidad puede trasladarse al wallet sin tocar el protocolo.
+2. **Defines a wallet-side compilation model:** It shows that all complexity can be shifted to the wallet without touching the protocol.
 
-3. **Propone una familia canonica de macros:** XSWAP, XDROP, XROT, HASHCAT, LOOP son suficientes para expresar la mayoria de las manipulaciones de stack requeridas en contratos.
+3. **Proposes a canonical family of macros:** XSWAP, XDROP, XROT, HASHCAT, LOOP are sufficient to express most stack manipulations required in contracts.
 
-4. **Establece invariantes de seguridad:** Higiene, boundedness, determinismo, y fail-fast son no negociables.
+4. **Establishes security invariants:** Hygiene, boundedness, determinism, and fail-fast are non-negotiable.
 
-5. **Conecta con teoria de compiladores:** Stack algebra, precondiciones/postcondiciones, y pruebas de composicion son herramientas estandar de compiladores formales aplicadas a Bitcoin.
+5. **Connects to compiler theory:** Stack algebra, preconditions/postconditions, and composition proofs are standard tools of formal compilers applied to Bitcoin.
 
-### 12.2 Lo que significa para desarrolladores BSV
+### 12.2 What It Means for BSV Developers
 
-- **No necesitas esperar forks:** Puedes escribir contratos complejos hoy, usando solo opcodes de 2009.
-- **El wallet es tu compilador:** Invierte en tooling wallet-side, no en lobbying por nuevos opcodes.
-- **Los macros son bloques de construccion:** La familia canonica del articulo + los bloques de tu guia anterior = un toolkit completo.
-- **Chronicle amplifica el modelo:** Con 32MB de script numbers y opcodes restaurados, los scripts desenrollados pueden ser mucho mas expresivos.
+- **You don't need to wait for forks:** You can write complex contracts today using only 2009 opcodes.
+- **The wallet is your compiler:** Invest in wallet-side tooling, not in lobbying for new opcodes.
+- **Macros are building blocks:** The article's canonical family + the blocks from your previous guide = a complete toolkit.
+- **Chronicle amplifies the model:** With 32MB script numbers and restored opcodes, unrolled scripts can be much more expressive.
 
-### 12.3 Citas clave
+### 12.3 Key Quotes
 
 > *"Bitcoin Script, when viewed as a two-stack push-down automaton, is computationally equivalent to a universal Turing machine — provided all control flow is statically bounded and unrolled."*
 
@@ -605,5 +607,5 @@ El articulo es valioso como **fundamentacion teorica** y como **especificacion d
 
 ---
 
-*Documento de analisis generado a partir del articulo "Macro Expansion in Bitcoin Script" publicado en Substack.*
-*Este resumen busca hacer accesible un texto denso y formal, manteniendo la rigurosidad tecnica del original.*
+*Analysis document generated from the article "Macro Expansion in Bitcoin Script" published on Substack.*
+*This summary aims to make a dense, formal text accessible while maintaining the technical rigor of the original.*

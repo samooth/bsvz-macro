@@ -1,3 +1,5 @@
+**English** · [Español](dsl_grammar.es.md)
+
 # DSL Grammar (EBNF)
 
 ```ebnf

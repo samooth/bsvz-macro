@@ -1,17 +1,19 @@
-# Instrucciones de bsvz-macro
+**English** · [Español](bsvz-macro-instrucciones.es.md)
 
-## Que es bsvz-macro
+# bsvz-macro Instructions
 
-`bsvz-macro` es un compilador wallet-side de macro expansion para Bitcoin Script (BSV). Transforma un lenguaje simbolico de alto nivel (macros parametrizados) en secuencias de opcodes legacy compatibles con el protocolo Bitcoin original (2009).
+## What is bsvz-macro
 
-**Filosofia:** *"You write the loop once, but emit it many times"* — determinismo total, zero-cost abstraction, consenso inmutable.
+`bsvz-macro` is a wallet-side macro expansion compiler for Bitcoin Script (BSV). It transforms a high-level symbolic language (parameterized macros) into legacy opcode sequences compatible with the original Bitcoin protocol (2009).
 
-## Requisitos
+**Philosophy:** *"You write the loop once, but emit it many times"* — total determinism, zero-cost abstraction, immutable consensus.
 
-- **Zig 0.16.0** o superior
-- Acceso a red (las dependencias se descargan automaticamente mediante el gestor de paquetes de Zig desde GitHub: `bsvz` y `zig-wallet-toolbox`, fijadas por commit en `build.zig.zon`). No se requiere clonar repositorios hermanos ni configurar un layout de directorios especial.
+## Requirements
 
-## Estructura del proyecto
+- **Zig 0.16.0** or higher
+- Network access (dependencies are downloaded automatically via Zig's package manager from GitHub: `bsvz` and `zig-wallet-toolbox`, pinned by commit in `build.zig.zon`). No sibling repositories need to be cloned and no special directory layout is required.
+
+## Project structure
 
 ```
 bsvz-macro/
@@ -70,33 +72,33 @@ bsvz-macro/
     dsl_grammar.md       # Gramatica formal EBNF
 ```
 
-## Instalacion
+## Installation
 
-### 1. Clonar el repositorio
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/tu-usuario/bsvz-macro
 ```
 
-Las dependencias (`bsvz`, `zig-wallet-toolbox`) se obtienen automaticamente al
-ejecutar `zig build` la primera vez, gracias al gestor de paquetes de Zig.
+The dependencies (`bsvz`, `zig-wallet-toolbox`) are fetched automatically the
+first time you run `zig build`, thanks to Zig's package manager.
 
-### 2. Compilar
+### 2. Build
 
 ```bash
 cd bsvz-macro
 zig build
 ```
 
-### 3. Ejecutar tests
+### 3. Run tests
 
 ```bash
 zig build test
 ```
 
-## Uso basico
+## Basic usage
 
-### Compilacion en runtime
+### Runtime compilation
 
 ```zig
 const std = @import("std");
@@ -118,7 +120,7 @@ pub fn main() !void {
 }
 ```
 
-### Compilacion en comptime
+### Comptime compilation
 
 ```zig
 const contract = comptime bsvz_macro.compileComptime(
@@ -129,7 +131,7 @@ const contract = comptime bsvz_macro.compileComptime(
 // contract.bytecode es un slice comptime, zero-cost en runtime
 ```
 
-### Con ASM de salida
+### With ASM output
 
 ```zig
 const result = try bsvz_macro.compile(allocator, "OP_HASHCAT", .{
@@ -140,107 +142,107 @@ if (result.asm) |asm_str| {
 }
 ```
 
-## Macros disponibles
+## Available macros
 
 ### OP_XSWAP[n]
-Swap el tope con el elemento a profundidad n.
+Swaps the top of the stack with the element at depth n.
 ```
 OP_XSWAP[3]
 ```
 Expansion: `PUSH(2) PICK PUSH(2) ROLL SWAP DROP`
 
 ### OP_XDROP[n]
-Elimina el elemento a profundidad n.
+Removes the element at depth n.
 ```
 OP_XDROP[2]
 ```
 Expansion: `PUSH(1) ROLL DROP`
 
 ### OP_XROT[n]
-Rota el elemento a profundidad n al tope.
+Rotates the element at depth n to the top of the stack.
 ```
 OP_XROT[3]
 ```
 Expansion: `PUSH(2) ROLL`
 
 ### OP_HASHCAT
-Concatena el tope con su SHA256.
+Concatenates the top of the stack with its SHA256.
 ```
 OP_HASHCAT
 ```
 Expansion: `DUP SHA256 SWAP CAT`
 
 ### IFDUP
-Duplica si el tope es truthy.
+Duplicates if the top of the stack is truthy.
 ```
 IFDUP
 ```
 
 ### SAFE_DIV
-Division segura (chequea divisor != 0).
+Safe division (checks divisor != 0).
 ```
 SAFE_DIV
 ```
 Expansion: `SWAP DUP 0NOTEQUAL VERIFY DIV`
 
 ### RANGE_CHECK[min, max]
-Verifica que el tope esta en rango.
+Verifies that the top of the stack is in range.
 ```
 RANGE_CHECK[0, 100]
 ```
 
 ### P2PKH_FROM_PUBKEY
-P2PKH estandar (con hash placeholder).
+Standard P2PKH (with placeholder hash).
 ```
 P2PKH_FROM_PUBKEY
 ```
 
 ### VERIFY_ALL[n]
-Verifica que n booleans son todos true.
+Verifies that n booleans are all true.
 ```
 VERIFY_ALL[3]
 ```
 
 ### VERIFY_ANY[n]
-Verifica que al menos uno de n booleans es true.
+Verifies that at least one of n booleans is true.
 ```
 VERIFY_ANY[2]
 ```
 
 ### PUSHTX_FRAGMENT[n]
-Helper para construir PUSHTX según WP1605 (nChain, 2021) sección 1.2: pick a profundidad n, duplicar, hashear la copia, y concatenar el original con el hash.
+Helper for building PUSHTX according to WP1605 (nChain, 2021) section 1.2: pick at depth n, duplicate, hash the copy, and concatenate the original with the hash.
 ```
 PUSHTX_FRAGMENT[3]
 ```
 
 ### PUSHTX_TOCANONICAL
-Bloque [toCanonical] de WP1605 §1.1: fuerza s al rango [0, n/2] reemplazando s con n-s cuando s > n/2.
+[toCanonical] block from WP1605 §1.1: forces s into the range [0, n/2] by replacing s with n-s when s > n/2.
 
 ### PUSHTX_CONCATENATIONS
-Bloque [concatenations] de WP1605 §1.1: construye la estructura DER para (r, s).
+[concatenations] block from WP1605 §1.1: builds the DER structure for (r, s).
 
 ### PUSHTX_TODER
-Bloque [toDER] de WP1605 §1.1: canonicaliza s y construye la estructura DER.
+[toDER] block from WP1605 §1.1: canonicalizes s and builds the DER structure.
 
 ### PUSHTX_SIGN[sighash_flag]
-Bloque [sign] de WP1605 §1.1 con la optimización k = a = 1. El parámetro `sighash_flag` es la bandera sighash en formato little-endian (1 para SIGHASH_ALL, 0x83 para SINGLE|ANYONECANPAY, etc.).
+[sign] block from WP1605 §1.1 with the k = a = 1 optimization. The `sighash_flag` parameter is the sighash flag in little-endian format (1 for SIGHASH_ALL, 0x83 for SINGLE|ANYONECANPAY, etc.).
 ```
 PUSHTX_SIGN[1]
 ```
 
 ### PUSHTX_OUTPUTS_REQUEST[item8_hex, items10_11_hex]
-Bloque [outputsRequest] de WP1605 §1.3. Ambos argumentos son strings hexadecimales (con o sin prefijo `0x`, longitud par) que se empujan como bytes crudos. `item8_hex` es la secuencia de 4 bytes del item 8 (sequence number), e `items10_11_hex` es la concatenación de los items 10 y 11 (locktime y sighash, 8 bytes en total).
+[outputsRequest] block from WP1605 §1.3. Both arguments are hexadecimal strings (with or without the `0x` prefix, even length) pushed as raw bytes. `item8_hex` is the 4-byte sequence for item 8 (sequence number), and `items10_11_hex` is the concatenation of items 10 and 11 (locktime and sighash, 8 bytes total).
 ```
 PUSHTX_OUTPUTS_REQUEST[0xffffffff, 0x0000000001000000]
 ```
 
 ### PELS_LOCKING_SCRIPT[sighash_flag, item8_hex, items10_11_hex, pk_b_hash160_hex]
-Script completo de Perpetually Enforcing Locking Script de WP1605 §1.3 (Figura 1). Compone `PUSHTX_OUTPUTS_REQUEST` + `PUSHTX_SIGN` + la cola fija de OP_SWAP / OP_SPLIT / OP_EQUALVERIFY / OP_HASH160 / OP_CHECKSIG. El argumento `pk_b_hash160_hex` debe decodificarse a exactamente 20 bytes.
+Full Perpetually Enforcing Locking Script from WP1605 §1.3 (Figure 1). Composes `PUSHTX_OUTPUTS_REQUEST` + `PUSHTX_SIGN` + the fixed tail of OP_SWAP / OP_SPLIT / OP_EQUALVERIFY / OP_HASH160 / OP_CHECKSIG. The `pk_b_hash160_hex` argument must decode to exactly 20 bytes.
 ```
 PELS_LOCKING_SCRIPT[1, 0xffffffff, 0x0000000001000000, 0x0102030405060708090a0b0c0d0e0f1011121314]
 ```
 
-## Sintaxis del DSL
+## DSL syntax
 
 ```ebnf
 script      ::= statement (";" statement)* ";"?
@@ -269,15 +271,15 @@ std_flag    ::= "dersig" | "low_s" | "forkid" | "cleanstack" | "nulldummy"
               | "sigpushonly" | "minimaldata" | "minimalif"
 ```
 
-### Bucles con iterador
+### Iterator loops
 
 ```
 LOOP[5]{ OP_<i> OP_ADD }
 ```
 
-`<i>` se sustituye por 0, 1, 2, 3, 4 en cada iteracion.
+`<i>` is substituted with 0, 1, 2, 3, 4 on each iteration.
 
-### Compilacion condicional: 4 capas ortogonales
+### Conditional compilation: 4 orthogonal layers
 
 ```
 @era(chronicle){ OP_LSHIFTNUM } else { OP_NOP }      // era del protocolo
@@ -288,13 +290,13 @@ LOOP[5]{ OP_<i> OP_ADD }
 @compileError("requiere Chronicle")                   // error al expandir
 ```
 
-La era se auto-detecta desde `block_height` si esta seteada, si no usa el
-default de la red. `@era(X)` activa implicitamente todos los `@has(...)`
-de esa era. Flags legacy: `@bsv`, `@btc_strict`, `@version[N]` (contra
-`protocol_version`), y `@chronicle` — que ahora exige la era chronicle
-(ya no es un alias de `@bsv`).
+The era is auto-detected from `block_height` if set; otherwise it uses the
+network default. `@era(X)` implicitly enables all `@has(...)` of that era.
+Legacy flags: `@bsv`, `@btc_strict`, `@version[N]` (checked against
+`protocol_version`), and `@chronicle` — which now requires the chronicle era
+(no longer an alias for `@bsv`).
 
-## Opciones de compilacion
+## Compilation options
 
 ```zig
 const options = bsvz_macro.CompileOptions{
@@ -314,7 +316,7 @@ const options = bsvz_macro.CompileOptions{
 };
 ```
 
-## Integracion con bsvz
+## bsvz integration
 
 ```zig
 const bsvz = @import("bsvz");
@@ -328,7 +330,7 @@ var engine = bsvz.script.engine.ScriptEngine.init(allocator);
 const result = try engine.execute(script);
 ```
 
-## Integracion con zig-wallet-toolbox
+## zig-wallet-toolbox integration
 
 ```zig
 const wallet = @import("zig-wallet-toolbox");
@@ -344,7 +346,7 @@ try bsvz_macro.bridge.wallet.addMacroOutput(
 );
 ```
 
-## Pipeline de compilacion
+## Compilation pipeline
 
 ```
 Source DSL
@@ -368,38 +370,38 @@ Source DSL
 [6] Encoder -> Hex / ASM
 ```
 
-## Limites y seguridad
+## Limits and safety
 
-| Limite | Valor | Accion |
+| Limit | Value | Action |
 |---|---|---|
-| Max tokens por source | 10,000 | Abortar |
-| Max opcodes post-expansion | 1,000,000 | Abortar |
-| Profundidad de recursion de macros | 32 | Abortar |
-| Bound maximo de LOOP | 1,000 | Abortar |
-| Tamano maximo de script (consenso) | 1 GB | Rechazar |
-| Tamano maximo de script (policy) | 10 MB | Marcar non-standard |
-| Elementos max en stack | 1,000 | Rechazar |
-| Push max (policy) | 520 bytes | Rechazar |
-| Push max (Chronicle) | 32 MB | Warning |
+| Max tokens per source | 10,000 | Abort |
+| Max opcodes after expansion | 1,000,000 | Abort |
+| Macro recursion depth | 32 | Abort |
+| Maximum LOOP bound | 1,000 | Abort |
+| Maximum script size (consensus) | 1 GB | Reject |
+| Maximum script size (policy) | 10 MB | Mark non-standard |
+| Max stack elements | 1,000 | Reject |
+| Max push (policy) | 520 bytes | Reject |
+| Max push (Chronicle) | 32 MB | Warning |
 
-## Errores
+## Errors
 
-| Fase | Error | Causa |
+| Phase | Error | Cause |
 |---|---|---|
-| Lex | `UnrecognizedToken` | Token no reconocido |
-| Lex | `InvalidLiteral` | Literal malformado |
-| Parse | `UnexpectedToken` | Token inesperado |
-| Parse | `ArityMismatch` | Numero incorrecto de argumentos |
-| Parse | `InvalidLoopBound` | LOOP requiere entero positivo |
-| Expand | `UnboundMacro` | Macro no definido |
+| Lex | `UnrecognizedToken` | Unrecognized token |
+| Lex | `InvalidLiteral` | Malformed literal |
+| Parse | `UnexpectedToken` | Unexpected token |
+| Parse | `ArityMismatch` | Wrong number of arguments |
+| Parse | `InvalidLoopBound` | LOOP requires a positive integer |
+| Expand | `UnboundMacro` | Undefined macro |
 | Expand | `MacroRecursionDepthExceeded` | Recursion > 32 |
-| Expand | `LoopBoundTooLarge` | LOOP[n] con n > 1000 |
-| Simulate | `StackUnderflow` | Opcode requiere mas elementos |
-| Simulate | `StackOverflow` | Stack excede limite |
-| Simulate | `TypeMismatch` | Tipos incompatibles |
-| Validate | `ScriptTooLarge` | Script excede max_script_size |
-| Validate | `StackTooDeep` | Stack excede max_stack_elements |
-| Validate | `NonStandard` | No cumple reglas de policy |
+| Expand | `LoopBoundTooLarge` | LOOP[n] with n > 1000 |
+| Simulate | `StackUnderflow` | Opcode requires more elements |
+| Simulate | `StackOverflow` | Stack exceeds the limit |
+| Simulate | `TypeMismatch` | Incompatible types |
+| Validate | `ScriptTooLarge` | Script exceeds max_script_size |
+| Validate | `StackTooDeep` | Stack exceeds max_stack_elements |
+| Validate | `NonStandard` | Does not satisfy policy rules |
 
 ## Tests
 
@@ -414,14 +416,14 @@ zig test tests/canonical.zig
 zig test tests/stack_sim.zig
 ```
 
-## Target WASM
+## WASM target
 
 ```bash
 zig build -Dtarget=wasm32-freestanding
 ```
 
-El core es puro Zig sin dependencias de red ni I/O, compatible con WASM.
+The core is pure Zig with no network or I/O dependencies, compatible with WASM.
 
-## Licencia
+## License
 
-MIT — parte del ecosistema bsvz / zig-wallet-toolbox.
+MIT — part of the bsvz / zig-wallet-toolbox ecosystem.

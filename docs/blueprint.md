@@ -1,31 +1,33 @@
+**English** · [Español](blueprint.es.md)
+
 # Blueprint: bsvz-macro
-## Sistema de Macro Expansion Wallet-Side para Bitcoin Script (BSV)
+## Wallet-Side Macro Expansion System for Bitcoin Script (BSV)
 
 > **Version:** 1.0-draft  
-> **Fecha:** 2026-08-28  
-> **Autor:** Blueprint generado para el ecosistema `bsvz` / `zig-wallet-toolbox`  
-> **Filosofia:** *"You write the loop once, but emit it many times"* -- determinismo total, zero-cost abstraction, consenso inmutable.
+> **Date:** 2026-08-28  
+> **Author:** Blueprint generated for the `bsvz` / `zig-wallet-toolbox` ecosystem  
+> **Philosophy:** *"You write the loop once, but emit it many times"* -- total determinism, zero-cost abstraction, immutable consensus.
 
 ---
 
-## 1. Vision y Principios de Diseno
+## 1. Vision and Design Principles
 
-### 1.1 Proposito
+### 1.1 Purpose
 
-`bsvz-macro` es un compilador wallet-side de macro expansion para Bitcoin Script (BSV). Transforma un lenguaje simbolico de alto nivel (macros parametrizados) en secuencias de opcodes legacy compatibles con el protocolo Bitcoin original (2009). El nodo nunca ve un macro; solo ve bytecode plano, aciclico y determinista.
+`bsvz-macro` is a wallet-side macro expansion compiler for Bitcoin Script (BSV). It transforms a high-level symbolic language (parameterized macros) into sequences of legacy opcodes compatible with the original Bitcoin protocol (2009). The node never sees a macro; it only sees flat, acyclic, deterministic bytecode.
 
-### 1.2 Principios arquitectonicos
+### 1.2 Architectural principles
 
-| Principio | Descripcion | Implicacion en Zig |
+| Principle | Description | Implication in Zig |
 |---|---|---|
-| **Totality** | Toda expansion es finita, acotada y termina. | `comptime` evaluacion forzada; loops desenrollados estaticamente. |
-| **Higiene** | Cada macro opera en scope aislado. Sin fugas, sin shadowing. | Cada invocacion es una funcion `comptime` independiente. |
-| **Zero-cost** | Los macros no anaden overhead en runtime. | Expansion en `comptime` o single-pass con allocators de stack. |
-| **Compatibilidad** | El output es indistinguible de Script escrito a mano. | Emite solo opcodes del set legacy; validado contra `bsvz` ScriptEngine. |
-| **Auditabilidad** | Source macro + parametros -> bytecode reproducible bit-a-bit. | Builds deterministas; hash del source y del output publicables. |
-| **Seguridad** | Fail-fast. Mejor no emitir que emitir invalido. | Validacion estructural antes de emision; nunca bytecode parcial. |
+| **Totality** | Every expansion is finite, bounded, and terminates. | Forced `comptime` evaluation; loops statically unrolled. |
+| **Hygiene** | Each macro operates in an isolated scope. No leaks, no shadowing. | Each invocation is an independent `comptime` function. |
+| **Zero-cost** | Macros add no runtime overhead. | Expansion at `comptime` or single-pass with stack allocators. |
+| **Compatibility** | The output is indistinguishable from hand-written Script. | Emits only opcodes from the legacy set; validated against the `bsvz` ScriptEngine. |
+| **Auditability** | Macro source + parameters -> bit-for-bit reproducible bytecode. | Deterministic builds; source and output hashes publishable. |
+| **Security** | Fail-fast. Better not to emit than to emit invalid code. | Structural validation before emission; never partial bytecode. |
 
-### 1.3 Relacion con el ecosistema
+### 1.3 Relationship with the ecosystem
 
 ```
 +-------------------------------------------------------------+
@@ -66,9 +68,9 @@
 
 ---
 
-## 2. Arquitectura de Modulos
+## 2. Module Architecture
 
-### 2.1 Estructura de directorios
+### 2.1 Directory structure
 
 ```
 bsvz-macro/
@@ -127,20 +129,20 @@ bsvz-macro/
      dsl_grammar.md       # Gramatica formal del DSL
 ```
 
-### 2.2 Dependencias externas
+### 2.2 External dependencies
 
-| Dependencia | Version | Uso |
+| Dependency | Version | Use |
 |---|---|---|
-| `bsvz` | `^0.x` | ScriptEngine para validacion simbolica; opcodes; hashing |
-| `zig-wallet-toolbox` | `^0.x` | Integracion wallet: KeyManager, TxBuilder, Signer |
+| `bsvz` | `^0.x` | ScriptEngine for symbolic validation; opcodes; hashing |
+| `zig-wallet-toolbox` | `^0.x` | Wallet integration: KeyManager, TxBuilder, Signer |
 
-No hay dependencias de red, I/O, ni allocators de heap obligatorios. El core puede correr con `std.heap.stackFallback` o `std.heap.FixedBufferAllocator`.
+There are no network, I/O, or mandatory heap allocator dependencies. The core can run with `std.heap.stackFallback` or `std.heap.FixedBufferAllocator`.
 
 ---
 
-## 3. API Publica (lib.zig)
+## 3. Public API (lib.zig)
 
-### 3.1 Tipos principales
+### 3.1 Main types
 
 ```zig
 // lib.zig
@@ -180,7 +182,7 @@ pub const MacroError = error{
 };
 ```
 
-### 3.2 Funciones principales
+### 3.2 Main functions
 
 ```zig
 /// Expande un script fuente con macros a bytecode legacy.
@@ -211,7 +213,7 @@ pub fn toAsm(allocator: std.mem.Allocator, bytecode: []const u8) std.mem.Allocat
 pub fn fromAsm(allocator: std.mem.Allocator, asm_source: []const u8) MacroError![]const u8;
 ```
 
-### 3.3 Integracion con bsvz Script
+### 3.3 Integration with bsvz Script
 
 ```zig
 /// Convierte un MacroExpansion a un bsvz.Script para ejecucion/validacion.
@@ -230,7 +232,7 @@ pub fn executeInBsvz(
 ) bsvz.script.Error!bsvz.script.ExecutionResult;
 ```
 
-### 3.4 Integracion con zig-wallet-toolbox
+### 3.4 Integration with zig-wallet-toolbox
 
 ```zig
 /// Construye un scriptPubKey desde un source macro y lo anade a un TxBuilder.
@@ -252,12 +254,12 @@ pub fn addMacroInput(
 
 ---
 
-## 4. Pipeline de Compilacion (Detalle)
+## 4. Compilation Pipeline (Detail)
 
-### 4.1 Fase 1: Lexical Analysis (lexer/scanner.zig)
+### 4.1 Phase 1: Lexical Analysis (lexer/scanner.zig)
 
-**Entrada:** `[]const u8` (source DSL)  
-**Salida:** `[]Token` (stream de tokens)
+**Input:** `[]const u8` (DSL source)  
+**Output:** `[]Token` (token stream)
 
 ```zig
 pub const Token = union(enum) {
@@ -272,24 +274,24 @@ pub const Token = union(enum) {
 };
 ```
 
-**Reglas de tokenizacion:**
-- `OP_[A-Z][A-Z0-9_]*` -> opcode o macro_name (resolucion en parser)
+**Tokenization rules:**
+- `OP_[A-Z][A-Z0-9_]*` -> opcode or macro_name (resolved in the parser)
 - `[0-9]+` -> integer (decimal)
-- `0x[0-9a-fA-F]+` -> string (bytes hex)
+- `0x[0-9a-fA-F]+` -> string (hex bytes)
 - `"[^"]*"` -> string (literal)
-- `<i>` -> token especial de iteracion (solo dentro de LOOP bodies)
-- Whitespace y newlines son delimitadores, no significativos
-- Comentarios: `//` hasta newline, `/* */` multilinea
+- `<i>` -> special iteration token (only inside LOOP bodies)
+- Whitespace and newlines are delimiters, not significant
+- Comments: `//` to end of line, `/* */` multiline
 
-**Errores:**
-- `UnrecognizedToken`: secuencia que no casa con ninguna regla
-- `InvalidLiteral`: hex malformado, integer overflow (> i64)
-- `UnclosedBlock`: `{` sin `}`
+**Errors:**
+- `UnrecognizedToken`: sequence matching no rule
+- `InvalidLiteral`: malformed hex, integer overflow (> i64)
+- `UnclosedBlock`: `{` without `}`
 
-### 4.2 Fase 2: Parsing (parser/parser.zig)
+### 4.2 Phase 2: Parsing (parser/parser.zig)
 
-**Entrada:** `[]Token`  
-**Salida:** `AST` (arbol de sintaxis abstracta)
+**Input:** `[]Token`  
+**Output:** `AST` (abstract syntax tree)
 
 ```zig
 pub const AstNode = union(enum) {
@@ -322,7 +324,7 @@ pub const Condition = union(enum) {
 };
 ```
 
-**Gramatica (simplificada):**
+**Grammar (simplified):**
 ```
 script      ::= statement_list
 statement_list ::= statement ( ";" statement )* ";"?
@@ -341,16 +343,16 @@ arg         ::= INTEGER | STRING | opcode_literal
 body        ::= statement_list
 ```
 
-**Errores:**
-- `UnexpectedToken`: token donde no se esperaba
-- `ArityMismatch`: macro espera N args, recibio M
-- `InvalidLoopBound`: LOOP requiere literal entero positivo
-- `ReservedKeyword`: uso de palabras reservadas como identificador
+**Errors:**
+- `UnexpectedToken`: token where none was expected
+- `ArityMismatch`: macro expects N args, received M
+- `InvalidLoopBound`: LOOP requires a positive integer literal
+- `ReservedKeyword`: reserved word used as identifier
 
-### 4.3 Fase 3: Macro Expansion (expander/expander.zig)
+### 4.3 Phase 3: Macro Expansion (expander/expander.zig)
 
-**Entrada:** `AST` + `MacroTable`  
-**Salida:** `[]u8` (bytecode plano)
+**Input:** `AST` + `MacroTable`  
+**Output:** `[]u8` (flat bytecode)
 
 #### 4.3.1 MacroTable (M)
 
@@ -378,11 +380,11 @@ pub const MacroTable = struct {
 };
 ```
 
-(La expansion comptime no es un campo aparte: `compileComptime` en `lib.zig`
-invoca el mismo pipeline `compile` sobre un `FixedBufferAllocator` a tiempo
-de compilacion.)
+(Comptime expansion is not a separate field: `compileComptime` in `lib.zig`
+invokes the same `compile` pipeline on a `FixedBufferAllocator` at compile
+time.)
 
-#### 4.3.2 Familia canonica predefinida (prelude.zig — 24 macros)
+#### 4.3.2 Predefined canonical family (prelude.zig — 24 macros)
 
 | Macro | Arity | Expansion | Stack P->Q |
 |---|---|---|---|
@@ -390,8 +392,8 @@ de compilacion.)
 | `OP_XDROP[n]` | 1 (int) | `PUSH(n-1) ROLL DROP` | `[..., x0, xn]` -> `[...]` |
 | `OP_XROT[n]` | 1 (int) | `PUSH(n-1) ROLL` | `[..., x0, xn]` -> `[xn, ..., x0]` |
 | `OP_HASHCAT` | 0 | `DUP SHA256 SWAP CAT` | `[x]` -> `[x || SHA256(x)]` |
-| `LOOP[n]{body}` | 1 (int) + 1 (block) | `body(0) body(1) ... body(n-1)` | Segun body |
-| `IFDUP` | 0 | `DUP IF { DUP }` | `[x]` -> `[x]` o `[x, x]` |
+| `LOOP[n]{body}` | 1 (int) + 1 (block) | `body(0) body(1) ... body(n-1)` | Depends on body |
+| `IFDUP` | 0 | `DUP IF { DUP }` | `[x]` -> `[x]` or `[x, x]` |
 | `VERIFY_ALL[n]` | 1 (int) | `BOOLAND...VERIFY` | `[b1..bn]` -> `[]` |
 | `VERIFY_ANY[n]` | 1 (int) | `BOOLOR...VERIFY` | `[b1..bn]` -> `[]` |
 | `RANGE_CHECK[min,max]` | 2 (int) | `DUP min GE SWAP max LE BOOLAND VERIFY` | `[x]` -> `[]` |
@@ -404,25 +406,25 @@ de compilacion.)
 | `PUSHTX_SIGN(_FAST)[sighash]` | 1 (int) | `HASH256 Gx ADD n MOD TODER <sighash> CAT Gcomp CAT` | `[z]` -> `[sig\|\|sighash\|\|Gcomp]` |
 | `PUSHTX_SIGN_BIT_SHIFT[security, sighash]` | 2 (int) | `push security OP_RSHIFT ...` | `[.., z]` -> `[.., <sig>]` |
 | `PUSHTX_OUTPUTS_REQUEST(_FAST)[item8, items10_11]` | 2 (str) | `2DUP HASH256 SWAP <item8> CAT ...` | `[..., H, F]` -> `[..., F, H, HASH256(H), ...]` |
-| `PELS_LOCKING_SCRIPT(_FAST)[sighash, item8, items10_11, pk_b_hash160]` | 4 | `[outputsRequest] [sign] CHECKSIGVERIFY ...` | (lock PELS completo) |
-| `PELS_LOCKING_SCRIPT_BIT_SHIFT[security, sighash, item8, items10_11, pk_b_hash160]` | 5 | `[outputsRequest] [sign_bit_shift] CHECKSIGVERIFY ...` | (lock PELS, bit-shift) |
+| `PELS_LOCKING_SCRIPT(_FAST)[sighash, item8, items10_11, pk_b_hash160]` | 4 | `[outputsRequest] [sign] CHECKSIGVERIFY ...` | (full PELS lock) |
+| `PELS_LOCKING_SCRIPT_BIT_SHIFT[security, sighash, item8, items10_11, pk_b_hash160]` | 5 | `[outputsRequest] [sign_bit_shift] CHECKSIGVERIFY ...` | (PELS lock, bit-shift) |
 
-#### 4.3.2b Familia BOLT (bolt.zig — 7 macros)
+#### 4.3.2b BOLT family (bolt.zig — 7 macros)
 
-Port de los contratos b017; sufijos embebidos byte-fiel con golden sha256
-( tabla completa en `macro_reference.md` § BOLT ):
+Port of the b017 contracts; byte-faithful embedded suffixes with sha256 golden
+(full table in `macro_reference.md` § BOLT):
 
 | Macro | Arity | Expansion |
 |---|---|---|
-| `BOLT_SMB_LOCK_SUFFIX` | 0 | sufijo covenant `SimpleMultiBOLT` (5103 B) |
-| `BOLT_SMB_UNLOCK_SUFFIX` | 0 | sufijo unlock `SimpleMultiBOLT` (414 B) |
-| `BOLT_MS_LOCK_SUFFIX` | 0 | sufijo covenant `MinSimpleBOLT` (1113 B) |
-| `BOLT_SMB_LOCK[...]` | 11 (str) | 11 data pushes + sufijo SMB |
-| `BOLT_MS_LOCK[...]` | 6 (str) | 6 data pushes + sufijo MS |
+| `BOLT_SMB_LOCK_SUFFIX` | 0 | `SimpleMultiBOLT` covenant suffix (5103 B) |
+| `BOLT_SMB_UNLOCK_SUFFIX` | 0 | `SimpleMultiBOLT` unlock suffix (414 B) |
+| `BOLT_MS_LOCK_SUFFIX` | 0 | `MinSimpleBOLT` covenant suffix (1113 B) |
+| `BOLT_SMB_LOCK[...]` | 11 (str) | 11 data pushes + SMB suffix |
+| `BOLT_MS_LOCK[...]` | 6 (str) | 6 data pushes + MS suffix |
 | `BOLT_P2P_LOCK[pkh]` | 1 (str) | `0x02b017 EQUALVERIFY DUP HASH160 <pkh> EQUALVERIFY CHECKSIG` |
 | `BOLT_P2P_UNLOCK[sig, pubkey]` | 2 (str) | `<sig> <pubkey> 0x02b017` |
 
-#### 4.3.3 Algoritmo de expansion (single-pass)
+#### 4.3.3 Expansion algorithm (single-pass)
 
 ```
 function expand(node, table, output_buffer):
@@ -454,16 +456,16 @@ function expand(node, table, output_buffer):
             expand(child, table, output_buffer)
 ```
 
-**Higiene:**
-- Cada macro invoca `expand_fn` con un sub-allocator o buffer temporal
-- No hay variables globales; cada invocacion es stateless
-- Los argumentos se evaluan antes de pasarse al macro (eager evaluation)
-- No hay recursion: la tabla M es un DAG; ciclos se detectan en `init()`
+**Hygiene:**
+- Each macro invokes `expand_fn` with a sub-allocator or temporary buffer
+- There are no global variables; each invocation is stateless
+- Arguments are evaluated before being passed to the macro (eager evaluation)
+- There is no recursion: table M is a DAG; cycles are detected in `init()`
 
-### 4.4 Fase 4: Stack Simulation (simulator/engine.zig)
+### 4.4 Phase 4: Stack Simulation (simulator/engine.zig)
 
-**Entrada:** Bytecode expandido  
-**Salida:** `SimulationReport` o `SimError`
+**Input:** Expanded bytecode  
+**Output:** `SimulationReport` or `SimError`
 
 ```zig
 pub const StackType = union(enum) {
@@ -494,45 +496,45 @@ pub const StackTransition = struct {
 };
 ```
 
-**Algoritmo:**
-- Ejecutar simbolicamente opcode por opcode
-- Cada opcode tiene una firma de tipo: `fn(opcode, &main_stack, &alt_stack) SimError!void`
+**Algorithm:**
+- Execute symbolically, opcode by opcode
+- Each opcode has a type signature: `fn(opcode, &main_stack, &alt_stack) SimError!void`
 - `OP_ADD`: pop integer, pop integer, push integer
 - `OP_DUP`: peek top, push duplicate
 - `OP_PICK`: pop integer n, push copy of element at depth n
-- `OP_CAT`: pop bytes(a), pop bytes(b), push bytes(a+b) -- verificar a+b <= max_push_size
+- `OP_CAT`: pop bytes(a), pop bytes(b), push bytes(a+b) -- verify a+b <= max_push_size
 - `OP_CHECKSIG`: pop pubkey, pop sig, push bool
 
-**Errores:**
-- `StackUnderflow`: opcode requiere N elementos, hay M < N
-- `StackOverflow`: altura excede max_stack_elements
-- `TypeMismatch`: OP_ADD sobre bool, CHECKSIG sobre integer, etc.
-- `PushTooLarge`: resultado de CAT excede 520B (policy) o 32MB (Chronicle)
+**Errors:**
+- `StackUnderflow`: opcode requires N elements, M < N present
+- `StackOverflow`: height exceeds max_stack_elements
+- `TypeMismatch`: OP_ADD on bool, CHECKSIG on integer, etc.
+- `PushTooLarge`: CAT result exceeds 520B (policy) or 32MB (Chronicle)
 
-### 4.5 Fase 5: Validation (validator/bounds.zig)
+### 4.5 Phase 5: Validation (validator/bounds.zig)
 
-**Comprobaciones post-simulacion:**
+**Post-simulation checks:**
 
-| Limite | Consenso BSV | Policy (default) | Accion |
+| Limit | BSV Consensus | Policy (default) | Action |
 |---|---|---|---|
-| Script size | 1 GB | 10 MB (node config) | Rechazar si excede target |
-| Opcode count | Ilimitado | 201 (standard relay) | Marcar `is_standard = false` |
-| Stack elements | 1,000 | 1,000 | Rechazar si excede |
-| Push size | 32 MB (Chronicle) | 520 B | Rechazar si excede policy |
-| Alt stack | 1,000 | 1,000 | Rechazar si excede |
-| OP_RETURN size | Ilimitado | 100 KB | Warning si > 100KB |
+| Script size | 1 GB | 10 MB (node config) | Reject if it exceeds target |
+| Opcode count | Unlimited | 201 (standard relay) | Mark `is_standard = false` |
+| Stack elements | 1,000 | 1,000 | Reject if exceeded |
+| Push size | 32 MB (Chronicle) | 520 B | Reject if policy exceeded |
+| Alt stack | 1,000 | 1,000 | Reject if exceeded |
+| OP_RETURN size | Unlimited | 100 KB | Warning if > 100KB |
 
-**Feature flags (4 capas ortogonales, ver `src/options.zig`):**
-- `@era(e)`: era del protocolo (satoshi → chronicle); activa los `@has` de esa era
-- `@has(f)`: feature individual (cat, mul, lshiftnum, otda, p2sh, forkid, ...) —
-  derivado de la era, OR-ed con `options.features`
-- `@limit(kind, n)`: limite efectivo (push, script, opcodes, stack)
-- `@network(net)`: red (btc/bch/bsv × mainnet/testnet/regtest)
-- `@standardness(f)`: predicado sobre `CompileOptions.standardness`
-- `@compileError("msg")`: falla la expansion con mensaje
-- Legacy: `@bsv`, `@chronicle` (exige era chronicle), `@btc_strict`, `@version[n]`
+**Feature flags (4 orthogonal layers, see `src/options.zig`):**
+- `@era(e)`: protocol era (satoshi → chronicle); enables the `@has` for that era
+- `@has(f)`: individual feature (cat, mul, lshiftnum, otda, p2sh, forkid, ...) —
+  derived from the era, OR-ed with `options.features`
+- `@limit(kind, n)`: effective limit (push, script, opcodes, stack)
+- `@network(net)`: network (btc/bch/bsv × mainnet/testnet/regtest)
+- `@standardness(f)`: predicate over `CompileOptions.standardness`
+- `@compileError("msg")`: fails expansion with a message
+- Legacy: `@bsv`, `@chronicle` (requires chronicle era), `@btc_strict`, `@version[n]`
 
-### 4.6 Fase 6: Encoding (encoder/*.zig)
+### 4.6 Phase 6: Encoding (encoder/*.zig)
 
 **Minimal Push Encoding:**
 ```zig
@@ -559,11 +561,11 @@ pub fn encodeMinimalPush(value: i64, buf: []u8) u8 {
 
 ---
 
-## 5. Comptime vs Runtime: Estrategia Dual
+## 5. Comptime vs Runtime: Dual Strategy
 
-### 5.1 Macros comptime (Zig-native)
+### 5.1 Comptime macros (Zig-native)
 
-Para contratos donde los parametros son **conocidos en compile-time de Zig** (hardcoded en el codigo fuente de la aplicacion):
+For contracts where parameters are **known at Zig compile time** (hardcoded in the application source code):
 
 ```zig
 const contract = comptime bsvz_macro.compileComptime(
@@ -575,15 +577,15 @@ const contract = comptime bsvz_macro.compileComptime(
 // Se incrusta directamente en el binario
 ```
 
-**Ventajas:**
-- Zero allocation en runtime
-- Validacion simbolica en compile-time de Zig
-- Bytecode incrustado en `.rodata`; sin parsing ni expansion en runtime
-- Ideal para contratos template (tokens PELS, covenants fijos)
+**Advantages:**
+- Zero allocation at runtime
+- Symbolic validation at Zig compile time
+- Bytecode embedded in `.rodata`; no parsing or expansion at runtime
+- Ideal for template contracts (PELS tokens, fixed covenants)
 
-### 5.2 Macros runtime (DSL dinamico)
+### 5.2 Runtime macros (dynamic DSL)
 
-Para contratos donde los parametros vienen de **input del usuario** o **datos on-chain**:
+For contracts where parameters come from **user input** or **on-chain data**:
 
 ```zig
 pub fn buildDynamicScript(allocator: std.mem.Allocator, n_swaps: u8, loop_bound: u8) !MacroExpansion {
@@ -596,12 +598,12 @@ pub fn buildDynamicScript(allocator: std.mem.Allocator, n_swaps: u8, loop_bound:
 }
 ```
 
-**Ventajas:**
-- Flexibilidad total
-- Puede leerse de archivo, red, o input de usuario
-- El mismo lexer/parser/expander sirve para ambos modos
+**Advantages:**
+- Full flexibility
+- Can be read from a file, network, or user input
+- The same lexer/parser/expander serves both modes
 
-### 5.3 Macros hibridos (comptime + runtime)
+### 5.3 Hybrid macros (comptime + runtime)
 
 ```zig
 // Parte fija en comptime
@@ -624,9 +626,9 @@ pub fn buildVaultScript(allocator: std.mem.Allocator, pubkey: []const u8) !bsvz.
 
 ---
 
-## 6. Integracion Detallada con Ecosistema
+## 6. Detailed Ecosystem Integration
 
-### 6.1 Con bsvz (ScriptEngine)
+### 6.1 With bsvz (ScriptEngine)
 
 ```zig
 // bsvz-macro/src/bridge/bsvz.zig
@@ -658,14 +660,14 @@ pub fn verifyAgainstBsvz(
 }
 ```
 
-**Flujo de test:**
-1. Escribir source macro
-2. Expandir con bsvz-macro
-3. Ejecutar en bsvz ScriptEngine con stack simulado
-4. Comparar resultado con la simulacion simbolica de bsvz-macro
-5. Si difieren: bug en el expander o en el engine
+**Test flow:**
+1. Write the macro source
+2. Expand with bsvz-macro
+3. Execute in bsvz ScriptEngine with a simulated stack
+4. Compare the result with bsvz-macro's symbolic simulation
+5. If they differ: bug in the expander or in the engine
 
-### 6.2 Con zig-wallet-toolbox
+### 6.2 With zig-wallet-toolbox
 
 ```zig
 // bsvz-macro/src/bridge/wallet.zig
@@ -704,9 +706,9 @@ pub fn signMacroInput(
 }
 ```
 
-### 6.3 Con PUSHTX / Covenants
+### 6.3 With PUSHTX / Covenants
 
-Para PUSHTX (firma in-script que "ve" la transaccion), bsvz-macro puede generar el **script de construccion del preimage** como una secuencia macro:
+For PUSHTX (in-script signing that "sees" the transaction), bsvz-macro can generate the **preimage construction script** as a macro sequence:
 
 ```zig
 const pushtx_template = 
@@ -718,32 +720,32 @@ const pushtx_template =
 ;
 ```
 
-El expander emite el bytecode que, cuando se ejecuta en el ScriptEngine de bsvz, construye byte-a-byte el preimage. Esto permite **automatizar la generacion de scripts PUSHTX** desde templates de alto nivel.
+The expander emits bytecode that, when executed in bsvz's ScriptEngine, constructs the preimage byte-by-byte. This enables **automating PUSHTX script generation** from high-level templates.
 
 ---
 
-## 7. Seguridad y Limites
+## 7. Security and Limits
 
-### 7.1 Fail-fast en todas las fases
+### 7.1 Fail-fast in all phases
 
-| Fase | Error critico | Respuesta |
+| Phase | Critical error | Response |
 |---|---|---|
-| Lex | Token no reconocido | Abortar, no emitir bytecode parcial |
-| Parse | Arity mismatch | Abortar, diagnosticar esperado vs recibido |
-| Expand | Macro no definido | Abortar, sugerir macros similares (fuzzy match) |
-| Expand | Loop bound > max | Abortar, reportar limite excedido |
-| Simulate | Stack underflow | Abortar, reportar opcode y profundidad actual |
-| Validate | Script > 10KB | Abortar (consenso) o marcar non-standard (policy) |
-| Validate | Push > 520B | Abortar (policy) o warning (Chronicle 32MB) |
+| Lex | Unrecognized token | Abort, do not emit partial bytecode |
+| Parse | Arity mismatch | Abort, diagnose expected vs received |
+| Expand | Undefined macro | Abort, suggest similar macros (fuzzy match) |
+| Expand | Loop bound > max | Abort, report limit exceeded |
+| Simulate | Stack underflow | Abort, report opcode and current depth |
+| Validate | Script > 10KB | Abort (consensus) or mark non-standard (policy) |
+| Validate | Push > 520B | Abort (policy) or warning (Chronicle 32MB) |
 
-### 7.2 Prevencion de DoS en compilacion
+### 7.2 DoS prevention during compilation
 
-- **Budget de tokens:** max 10,000 tokens por source
-- **Budget de expansion:** max 1,000,000 opcodes post-expansion
-- **Timeout:** Si la expansion toma > 1s, abortar (proteccion contra pathological input)
-- **Recursion depth:** Max 32 niveles de anidamiento de macros
+- **Token budget:** max 10,000 tokens per source
+- **Expansion budget:** max 1,000,000 post-expansion opcodes
+- **Timeout:** If expansion takes > 1s, abort (protection against pathological input)
+- **Recursion depth:** Max 32 levels of macro nesting
 
-### 7.3 Determinismo y reproducibilidad
+### 7.3 Determinism and reproducibility
 
 ```zig
 /// Hash del source + options para verificacion de builds reproducibles
@@ -757,25 +759,25 @@ pub fn computeBuildHash(source: []const u8, options: CompileOptions) [32]u8 {
 }
 ```
 
-Dos compilaciones del mismo source con las mismas options deben producir el **mismo bytecode bit-a-bit**.
+Two compilations of the same source with the same options must produce the **same bytecode bit-for-bit**.
 
 ---
 
 ## 8. Testing Strategy
 
-### 8.1 Niveles de test
+### 8.1 Test levels
 
-| Nivel | Que testea | Herramienta |
+| Level | What it tests | Tool |
 |---|---|---|
-| Unit | Cada opcode en el simulador simbolico | `zig test` |
-| Unit | Cada macro de la familia canonica | `zig test` |
+| Unit | Each opcode in the symbolic simulator | `zig test` |
+| Unit | Each macro in the canonical family | `zig test` |
 | Integration | Lexer -> Parser -> Expander -> Encoder | `zig test` |
 | Integration | Expander -> bsvz ScriptEngine | `zig test` + bsvz |
-| E2E | Source macro -> Tx firmada -> Validacion | `zig test` + wallet-toolbox |
-| Property | Fuzzing de stack transitions | `std.testing.fuzz` |
-| Regression | Fixtures de scripts conocidos | `tests/fixtures/` |
+| E2E | Macro source -> Signed tx -> Validation | `zig test` + wallet-toolbox |
+| Property | Fuzzing of stack transitions | `std.testing.fuzz` |
+| Regression | Known script fixtures | `tests/fixtures/` |
 
-### 8.2 Fixtures de referencia
+### 8.2 Reference fixtures
 
 ```zig
 // tests/fixtures/xswap_cases.zig
@@ -790,69 +792,69 @@ pub const xswap3_case = MacroTestCase{
 
 ### 8.3 Fuzzing targets
 
-- **Lexer fuzz:** Input aleatorio de bytes -> no debe crashar, debe retornar error controlado
-- **Stack sim fuzz:** Secuencia aleatoria de opcodes validos -> verificar que la simulacion coincide con bsvz ScriptEngine
-- **Macro expansion fuzz:** AST aleatoria con macros validos -> verificar que el output es valido segun policy
+- **Lexer fuzz:** Random byte input -> must not crash, must return a controlled error
+- **Stack sim fuzz:** Random sequence of valid opcodes -> verify that the simulation matches bsvz ScriptEngine
+- **Macro expansion fuzz:** Random AST with valid macros -> verify that the output is valid according to policy
 
 ---
 
-## 9. Roadmap de Implementacion
+## 9. Implementation Roadmap
 
-### Fase 1: Foundation (Semana 1-2)
-- [x] Estructura de modulos y `build.zig`
-- [x] Definicion de tipos base (`Token`, `AstNode`, `MacroTable`)
-- [x] Lexer completo con todas las reglas de tokenizacion
-- [x] Parser recursive descent para gramatica base
-- [x] Encoder minimal push (OP_0..OP_16, PUSHDATA1..4)
-- [ ] 100% cobertura de test para lexer + parser + encoder
+### Phase 1: Foundation (Week 1-2)
+- [x] Module structure and `build.zig`
+- [x] Base type definitions (`Token`, `AstNode`, `MacroTable`)
+- [x] Complete lexer with all tokenization rules
+- [x] Recursive descent parser for the base grammar
+- [x] Minimal push encoder (OP_0..OP_16, PUSHDATA1..4)
+- [ ] 100% test coverage for lexer + parser + encoder
 
-### Fase 2: Expander Core (Semana 3-4)
-- [x] MacroTable con familia canonica: XSWAP, XDROP, XROT, HASHCAT
-- [x] Single-pass expander con single allocator
-- [x] LOOP[n]{body} con substitute_iterator
+### Phase 2: Expander Core (Week 3-4)
+- [x] MacroTable with canonical family: XSWAP, XDROP, XROT, HASHCAT
+- [x] Single-pass expander with a single allocator
+- [x] LOOP[n]{body} with substitute_iterator
 - [x] Feature flags (@bsv, @chronicle, @btc_strict)
-- [x] Tests de integracion expander -> hex
+- [x] Integration tests expander -> hex
 
-### Fase 3: Stack Simulator (Semana 5-6)
-- [x] Modelo simbolico de stack (main + alt)
-- [x] Firma de tipo para cada opcode legacy (~100 opcodes)
-- [x] Ejecutor simbolico paso a paso
-- [x] Deteccion de StackUnderflow, TypeMismatch, PushTooLarge
-- [x] Tests contra bsvz ScriptEngine (deben coincidir 100%)
+### Phase 3: Stack Simulator (Week 5-6)
+- [x] Symbolic stack model (main + alt)
+- [x] Type signature for each legacy opcode (~100 opcodes)
+- [x] Step-by-step symbolic executor
+- [x] Detection of StackUnderflow, TypeMismatch, PushTooLarge
+- [x] Tests against bsvz ScriptEngine (must match 100%)
 
-### Fase 4: Validator + Policy (Semana 7)
+### Phase 4: Validator + Policy (Week 7)
 - [x] Bounds checker (size, stack, push)
 - [x] Policy checker (standardness rules)
-- [ ] Chronicle support (32MB numbers, nuevos opcodes)
-- [ ] Error reporting con ubicacion exacta (linea:columna) — en progreso
+- [ ] Chronicle support (32MB numbers, new opcodes)
+- [ ] Error reporting with exact location (line:column) — in progress
 
-### Fase 5: Comptime Bridge (Semana 8)
-- [x] `compileComptime()` usando `comptime` de Zig
-- [ ] Macros definidos como funciones `comptime` en `prelude.zig`
-- [ ] Integracion con `std.testing` para tests comptime
+### Phase 5: Comptime Bridge (Week 8)
+- [x] `compileComptime()` using Zig `comptime`
+- [ ] Macros defined as `comptime` functions in `prelude.zig`
+- [ ] Integration with `std.testing` for comptime tests
 - [ ] Benchmark: comptime vs runtime expansion
 
-### Fase 6: Wallet Integration (Semana 9-10)
+### Phase 6: Wallet Integration (Week 9-10)
 - [ ] Bridge `bsvz-macro` -> `bsvz` ScriptEngine
 - [ ] Bridge `bsvz-macro` -> `zig-wallet-toolbox` TxBuilder/Signer
-- [ ] Helpers para P2PKH, P2SH (legacy), PELS, Covenants
-- [ ] Documentacion de API publica (`lib.zig`)
-- [ ] Ejemplos: Token PELS, Vault, Dutch Auction, Payment Channel
+- [ ] Helpers for P2PKH, P2SH (legacy), PELS, Covenants
+- [ ] Public API documentation (`lib.zig`)
+- [ ] Examples: PELS Token, Vault, Dutch Auction, Payment Channel
 
-### Fase 7: Optimizacion + Polish (Semana 11-12)
-- [ ] Fuzzing con `std.testing.fuzz`
-- [ ] Profile-guided optimization del expander
-- [x] WASM target: `zig build wasm` produce `zig-out/wasm/bsvz_macro.wasm` (wasm32-freestanding, ~70 KB, sin imports, sin libc; excluye `zig-wallet-toolbox` del grafo)
-- [x] JS bindings para consumo desde wallets web (`web/bsvz-macro.js` + `web/bsvz-macro.d.ts`; smoke test `node web/test/smoke.mjs`)
+### Phase 7: Optimization + Polish (Week 11-12)
+- [ ] Fuzzing with `std.testing.fuzz`
+- [ ] Profile-guided optimization of the expander
+- [x] WASM target: `zig build wasm` produces `zig-out/wasm/bsvz_macro.wasm` (wasm32-freestanding, ~70 KB, no imports, no libc; excludes `zig-wallet-toolbox` from the graph)
+- [x] JS bindings for consumption from web wallets (`web/bsvz-macro.js` + `web/bsvz-macro.d.ts`; smoke test `node web/test/smoke.mjs`)
 - [ ] Release v0.1.0
 
 ---
 
-## 10. Consideraciones de Diseno Avanzadas
+## 10. Advanced Design Considerations
 
 ### 10.1 Allocators
 
-El core de bsvz-macro debe ser **allocator-agnostic**:
+The bsvz-macro core must be **allocator-agnostic**:
 
 ```zig
 pub fn compile(
@@ -865,7 +867,7 @@ pub fn compile(
 }
 ```
 
-Para uso en wallet con muchas compilaciones pequenas, recomendar `std.heap.ArenaAllocator`. Para un solo script grande, `std.heap.page_allocator`.
+For wallet use with many small compilations, recommend `std.heap.ArenaAllocator`. For a single large script, `std.heap.page_allocator`.
 
 ### 10.2 Error Reporting
 
@@ -886,9 +888,9 @@ pub const SourceLocation = struct {
 };
 ```
 
-El compilador debe acumular **todos** los diagnosticos (no solo fail-fast) en modo debug, pero en modo produccion (wallet) es fail-fast en el primer error.
+The compiler must accumulate **all** diagnostics (not just fail-fast) in debug mode, but in production mode (wallet) it is fail-fast on the first error.
 
-### 10.3 Extensibilidad: Macros definidos por el usuario
+### 10.3 Extensibility: User-defined macros
 
 ```zig
 // API para registrar macros custom en runtime
@@ -911,9 +913,9 @@ const my_macro = MacroDefinition{
 try macro_table.register("MY_DUP_DROP", my_macro);
 ```
 
-### 10.4 Cache de expansion
+### 10.4 Expansion cache
 
-Para macros comunes que se expanden frecuentemente con los mismos parametros:
+For common macros that are frequently expanded with the same parameters:
 
 ```zig
 pub const ExpansionCache = struct {
@@ -934,7 +936,7 @@ pub const ExpansionCache = struct {
 
 ---
 
-## 11. Apendice: Gramatica Formal EBNF
+## 11. Appendix: Formal EBNF Grammar
 
 ```ebnf
 script          = statement_list, EOF;
@@ -971,24 +973,24 @@ character       = any Unicode scalar except control;
 
 ---
 
-## 12. Apendice: Tabla de Opcodes Soportados (v1.0)
+## 12. Appendix: Supported Opcodes Table (v1.0)
 
-Toda la familia de opcodes de Bitcoin Script (2009) mas los restaurados/habilitados en BSV/Chronicle:
+The full family of Bitcoin Script (2009) opcodes plus those restored/enabled in BSV/Chronicle:
 
-| Categoria | Opcodes | Soporte v1.0 |
+| Category | Opcodes | Support v1.0 |
 |---|---|---|
-| Constantes | OP_0..OP_16, OP_1NEGATE | Si |
-| Stack | OP_DUP, OP_DROP, OP_SWAP, OP_PICK, OP_ROLL, OP_ROT, OP_NIP, OP_OVER, OP_2DUP, OP_2DROP, OP_2OVER, OP_2ROT, OP_2SWAP, OP_TUCK, OP_DEPTH | Si |
-| Alt Stack | OP_TOALTSTACK, OP_FROMALTSTACK | Si |
-| Splice | OP_CAT, OP_SPLIT, OP_SIZE, OP_NUM2BIN, OP_BIN2NUM | Si |
-| Bitwise | OP_EQUAL, OP_EQUALVERIFY, OP_AND, OP_OR, OP_XOR, OP_INVERT | Si |
-| Aritmetica | OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_NEGATE, OP_ABS, OP_NOT, OP_0NOTEQUAL, OP_LSHIFT, OP_RSHIFT, OP_BOOLAND, OP_BOOLOR, OP_NUMEQUAL, OP_NUMEQUALVERIFY, OP_NUMNOTEQUAL, OP_LESSTHAN, OP_GREATERTHAN, OP_LESSTHANOREQUAL, OP_GREATERTHANOREQUAL, OP_MIN, OP_MAX, OP_WITHIN | Si |
-| Chronicle | OP_2MUL, OP_2DIV, OP_LSHIFTNUM, OP_RSHIFTNUM, OP_SUBSTR, OP_LEFT, OP_RIGHT, OP_VER, OP_VERIF, OP_VERNOTIF | Si (con flag @chronicle) |
-| Crypto | OP_RIPEMD160, OP_SHA1, OP_SHA256, OP_HASH160, OP_HASH256, OP_CODESEPARATOR, OP_CHECKSIG, OP_CHECKSIGVERIFY, OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY | Si |
-| Control | OP_IF, OP_NOTIF, OP_ELSE, OP_ENDIF, OP_VERIFY, OP_RETURN, OP_NOP | Si |
-| Push Data | OP_PUSHBYTES_1..75, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4 | Si |
+| Constants | OP_0..OP_16, OP_1NEGATE | Yes |
+| Stack | OP_DUP, OP_DROP, OP_SWAP, OP_PICK, OP_ROLL, OP_ROT, OP_NIP, OP_OVER, OP_2DUP, OP_2DROP, OP_2OVER, OP_2ROT, OP_2SWAP, OP_TUCK, OP_DEPTH | Yes |
+| Alt Stack | OP_TOALTSTACK, OP_FROMALTSTACK | Yes |
+| Splice | OP_CAT, OP_SPLIT, OP_SIZE, OP_NUM2BIN, OP_BIN2NUM | Yes |
+| Bitwise | OP_EQUAL, OP_EQUALVERIFY, OP_AND, OP_OR, OP_XOR, OP_INVERT | Yes |
+| Arithmetic | OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_NEGATE, OP_ABS, OP_NOT, OP_0NOTEQUAL, OP_LSHIFT, OP_RSHIFT, OP_BOOLAND, OP_BOOLOR, OP_NUMEQUAL, OP_NUMEQUALVERIFY, OP_NUMNOTEQUAL, OP_LESSTHAN, OP_GREATERTHAN, OP_LESSTHANOREQUAL, OP_GREATERTHANOREQUAL, OP_MIN, OP_MAX, OP_WITHIN | Yes |
+| Chronicle | OP_2MUL, OP_2DIV, OP_LSHIFTNUM, OP_RSHIFTNUM, OP_SUBSTR, OP_LEFT, OP_RIGHT, OP_VER, OP_VERIF, OP_VERNOTIF | Yes (with @chronicle flag) |
+| Crypto | OP_RIPEMD160, OP_SHA1, OP_SHA256, OP_HASH160, OP_HASH256, OP_CODESEPARATOR, OP_CHECKSIG, OP_CHECKSIGVERIFY, OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY | Yes |
+| Control | OP_IF, OP_NOTIF, OP_ELSE, OP_ENDIF, OP_VERIFY, OP_RETURN, OP_NOP | Yes |
+| Push Data | OP_PUSHBYTES_1..75, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4 | Yes |
 
 ---
 
-*Fin del Blueprint de bsvz-macro*
-*Este documento es un especificacion viva. Las decisiones de implementacion deben alinearse con los principios de totality, hygiene, zero-cost, y consensus compatibility.*
+*End of the bsvz-macro Blueprint*
+*This document is a living specification. Implementation decisions must align with the principles of totality, hygiene, zero-cost, and consensus compatibility.*
