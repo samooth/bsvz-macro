@@ -30,6 +30,8 @@ Este proyecto es una implementación directa de las ideas presentadas en el art�
 
 El artículo establece la base teórica (álgebra de pila, pre/postcondiciones, higiene de macros, acotación) que `bsvz-macro` implementa en Zig. Para un análisis detallado del artículo original, consulta [`docs/article_analysis.es.md`](docs/article_analysis.es.md).
 
+Para una visión orientada a negocio, consulta el [FAQ](docs/FAQ.es.md).
+
 ## Características
 
 - **51 macros registradas**: **24 canónicas** — `OP_XSWAP`, `OP_XDROP`, `OP_XROT`, `OP_HASHCAT`, `IFDUP`, `SAFE_DIV`, `RANGE_CHECK`, `P2PKH_FROM_PUBKEY`, `VERIFY_ALL`, `VERIFY_ANY`, además de toda la familia PUSHTX (WP1605): `PUSHTX_FRAGMENT`, `PUSHTX_TOCANONICAL(_FAST)`, `PUSHTX_CONCATENATIONS(_FAST)`, `PUSHTX_TODER(_FAST)`, `PUSHTX_SIGN(_FAST)`, `PUSHTX_SIGN_BIT_SHIFT`, `PUSHTX_OUTPUTS_REQUEST(_FAST)`, `PELS_LOCKING_SCRIPT(_FAST)`, `PELS_LOCKING_SCRIPT_BIT_SHIFT` — **7 macros de contrato BOLT (b017)** y **17 macros de protocolo de plantilla** (`INSCRIPTION`, `LOCK`, `BSV21_*`, `BSV20_*`, `MAP_*`, `ORDLOCK`, `B_ENCODE`, `OPNS_*`, `BCAT_*`, `SIGIL_NFT`, `AIP_ENCODE`, `SIGMA_ENCODE`, `STAS_*`)
