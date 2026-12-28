@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const TokenWithLoc = @import("../lexer/token.zig").TokenWithLoc;
 const Token = @import("../lexer/token.zig").Token;
 const ast_mod = @import("ast.zig");
@@ -58,7 +63,7 @@ pub const Parser = struct {
     /// returned slice, one entry per successfully parsed statement).
     /// With `recover` enabled, all parse errors are accumulated into
     /// `diagnostics` before failing with the first error seen.
-    pub fn parseWithLocations(self: *Parser, out_locs: *std.ArrayListUnmanaged(SourceLocation)) ParseError![]const AstNode {
+    pub fn parseWithLocations(self: *Parser, out_locs: *ArrayListCompat(SourceLocation)) ParseError![]const AstNode {
         var statements: std.ArrayList(AstNode) = .empty;
         defer statements.deinit(self.allocator);
 

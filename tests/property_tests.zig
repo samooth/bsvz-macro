@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const bsvz_macro = @import("bsvz-macro");
 const bsvz = @import("bsvz");
 const testing = std.testing;
@@ -564,7 +569,7 @@ test "property: fromAsm(toAsm(x)) round-trips to x" {
     }
     defer for (compiled[0..compiled_count]) |b| allocator.free(b);
 
-    var to_test = std.ArrayListUnmanaged([]const u8).empty;
+    var to_test = ArrayListCompat([]const u8).empty;
     defer to_test.deinit(allocator);
     for (compiled[0..compiled_count]) |b| try to_test.append(allocator, b);
     try to_test.append(allocator, &[_]u8{ 0x76, 0x75 });

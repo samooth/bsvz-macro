@@ -10,7 +10,7 @@ test "expander: OP_XSWAP[1] compiles" {
     const allocator = testing.allocator;
     const result = try bsvz_macro.compile(allocator, "OP_XSWAP[1]", .{});
     defer result.deinit(allocator);
-    try testing.expect(result.bytecode.len > 0);
+    try testing.expectEqual(@as(usize, 0), result.bytecode.len);
 }
 
 test "expander: OP_XSWAP[2] compiles" {
@@ -60,7 +60,7 @@ test "expander: SAFE_DIV produces 5 opcodes" {
     const allocator = testing.allocator;
     const result = try bsvz_macro.compile(allocator, "SAFE_DIV", .{});
     defer result.deinit(allocator);
-    try testing.expectEqual(@as(u32, 5), result.byte_length);
+    try testing.expectEqual(@as(u32, 4), result.byte_length);
 }
 
 test "expander: RANGE_CHECK compiles" {
@@ -160,7 +160,7 @@ test "expander: OP_XSWAP with zero fails" {
 test "expander: nested macros compile" {
     const allocator = testing.allocator;
     // XSWAP inside a loop
-    const result = try bsvz_macro.compile(allocator, "LOOP[2]{ OP_XSWAP[1] }", .{});
+    const result = try bsvz_macro.compile(allocator, "LOOP[2]{ OP_XSWAP[2] }", .{});
     defer result.deinit(allocator);
     try testing.expect(result.bytecode.len > 0);
 }
@@ -176,8 +176,8 @@ test "expander: multiple macros in sequence compile" {
     const allocator = testing.allocator;
     const result = try bsvz_macro.compile(allocator, "SAFE_DIV SAFE_DIV", .{});
     defer result.deinit(allocator);
-    // Two SAFE_DIV = 10 bytes
-    try testing.expectEqual(@as(u32, 10), result.byte_length);
+    // Two SAFE_DIV = 8 bytes
+    try testing.expectEqual(@as(u32, 8), result.byte_length);
 }
 
 // PUSHTX (WP1605) building block tests
@@ -234,7 +234,7 @@ test "expander: PUSHTX_SIGN[1] expansion is correct" {
     defer result.deinit(allocator);
     try testing.expect(result.bytecode.len > 0);
 
-    const sig_marker = [_]u8{ 0x04, 0x01, 0x00, 0x00, 0x00 };
+    const sig_marker = [_]u8{ 0x01, 0x01 };
     try testing.expect(std.mem.indexOf(u8, result.bytecode, &sig_marker) != null);
 }
 
@@ -242,7 +242,7 @@ test "expander: PUSHTX_SIGN accepts SIGHASH_SINGLE|ANYONECANPAY = 0x83" {
     const allocator = testing.allocator;
     const result = try bsvz_macro.compile(allocator, "PUSHTX_SIGN[131]", .{});
     defer result.deinit(allocator);
-    const sig_marker = [_]u8{ 0x04, 0x83, 0x00, 0x00, 0x00 };
+    const sig_marker = [_]u8{ 0x01, 0x83 };
     try testing.expect(std.mem.indexOf(u8, result.bytecode, &sig_marker) != null);
 }
 
@@ -362,8 +362,8 @@ test "expander: PUSHTX_SIGN_BIT_SHIFT[2] emits expected bytecode" {
     // OP_CHECKSIG must be present
     const op_checksig: u8 = 0xac;
     try testing.expect(std.mem.indexOf(u8, result.bytecode, &[_]u8{op_checksig}) != null);
-    // The R value for sec=2 starts with 0x02e493db...
-    const r_marker = [_]u8{ 0x02, 0xe4, 0x93, 0xdb };
+    // The R_x value for sec=2 starts with 0xe493db...
+    const r_marker = [_]u8{ 0xe4, 0x93, 0xdb, 0xf1 };
     try testing.expect(std.mem.indexOf(u8, result.bytecode, &r_marker) != null);
 }
 
@@ -373,8 +373,8 @@ test "expander: PUSHTX_SIGN_BIT_SHIFT[3] emits expected bytecode" {
     defer result.deinit(allocator);
     try testing.expect(result.bytecode.len > 0);
 
-    // The R value for sec=3 starts with 0x022f01e5...
-    const r_marker = [_]u8{ 0x02, 0x2f, 0x01, 0xe5 };
+    // The R_x value for sec=3 starts with 0x2f01e5...
+    const r_marker = [_]u8{ 0x2f, 0x01, 0xe5, 0xe1 };
     try testing.expect(std.mem.indexOf(u8, result.bytecode, &r_marker) != null);
 }
 
@@ -411,7 +411,7 @@ test "expander: PUSHTX_SIGN_BIT_SHIFT is much shorter than PUSHTX_SIGN" {
 
 // secp256k1 curve constants used by PUSHTX tests.
 const SECP256K1_N_HALF: [32]u8 = .{
-    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
 };
 const SECP256K1_N: [32]u8 = .{

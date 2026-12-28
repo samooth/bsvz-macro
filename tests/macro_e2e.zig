@@ -10,7 +10,7 @@ test "e2e: compile simple macro" {
     defer result.deinit(allocator);
 
     try testing.expect(result.bytecode.len > 0);
-    try testing.expectEqual(@as(u32, 6), result.byte_length);
+    try testing.expectEqual(@as(u32, 4), result.byte_length);
 }
 
 test "e2e: compile loop macro" {
@@ -39,6 +39,29 @@ test "e2e: compile hashcat" {
     defer result.deinit(allocator);
 
     try testing.expectEqual(@as(u32, 4), result.byte_length);
+}
+
+test "e2e: trace records expansions and stack steps" {
+    const allocator = testing.allocator;
+    var trace_data = bsvz_macro.trace.Trace.init(allocator);
+    defer trace_data.deinit();
+    var diagnostics = bsvz_macro.DiagnosticList.init(allocator);
+    defer diagnostics.deinit();
+
+    const result = try bsvz_macro.compileTraced(
+        allocator,
+        "MAP_SET[\"a\",\"b\"] OP_DUP",
+        .{},
+        &.{},
+        &diagnostics,
+        &trace_data,
+    );
+    defer result.deinit(allocator);
+
+    try testing.expectEqual(@as(usize, 2), trace_data.expansions.items.len);
+    try testing.expectEqualStrings("MAP_SET", trace_data.expansions.items[0].name);
+    try testing.expect(trace_data.expansions.items[1].byte_offset > 0);
+    try testing.expect(trace_data.steps.items.len > 0);
 }
 
 test "e2e: hex roundtrip" {

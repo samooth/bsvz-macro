@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const builder = @import("bsvz").script.builder;
 const Opcode = @import("bsvz").script.opcode.Opcode;
 const AstNode = @import("parser/ast.zig").AstNode;
@@ -15,7 +20,7 @@ pub const golden_hashes = struct {
 
 pub const p2p_marker = [_]u8{ 0x02, 0xb0, 0x17 };
 
-fn emitOpcode(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, op: Opcode) !void {
+fn emitOpcode(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, op: Opcode) !void {
     try out.append(allocator, op.toByte());
 }
 
@@ -53,14 +58,14 @@ fn requireStringArg(arg: AstNode) ExpandError![]const u8 {
     return arg.string_literal;
 }
 
-fn emitPushHexString(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
+fn emitPushHexString(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
     const n = hexByteLen(raw) orelse return ExpandError.TypeMismatch;
     var buf: [520]u8 = undefined;
     if (!decodeHex(buf[0..n], raw)) return ExpandError.TypeMismatch;
     builder.appendPushData(out, allocator, buf[0..n]) catch return ExpandError.OutOfMemory;
 }
 
-fn emitSuffix(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, suffix: []const u8) ExpandError!void {
+fn emitSuffix(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, suffix: []const u8) ExpandError!void {
     try out.appendSlice(allocator, suffix);
 }
 
@@ -69,7 +74,7 @@ fn suffixExpand(suffix: []const u8) fn (std.mem.Allocator, []const AstNode, ?[]c
         const s = suffix;
         fn expand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
             _ = args; _ = body; _ = table;
-            var out: std.ArrayListUnmanaged(u8) = .empty;
+            var out: ArrayListCompat(u8) = .empty;
             defer out.deinit(allocator);
             try emitSuffix(&out, allocator, s);
             return out.toOwnedSlice(allocator);
@@ -80,7 +85,7 @@ fn suffixExpand(suffix: []const u8) fn (std.mem.Allocator, []const AstNode, ?[]c
 fn smbLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 11) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     for (args) |arg| try emitPushHexString(&out, allocator, try requireStringArg(arg));
     try emitSuffix(&out, allocator, &smb_lock_suffix);
@@ -90,7 +95,7 @@ fn smbLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
 fn msLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 6) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     for (args) |arg| try emitPushHexString(&out, allocator, try requireStringArg(arg));
     try emitSuffix(&out, allocator, &ms_lock_suffix);
@@ -100,7 +105,7 @@ fn msLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]co
 fn p2pLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 1) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitPushHexString(&out, allocator, "0x02b017");
     try emitOpcode(&out, allocator, .OP_EQUALVERIFY);
@@ -115,7 +120,7 @@ fn p2pLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
 fn p2pUnlockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 2) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitPushHexString(&out, allocator, try requireStringArg(args[0]));
     try emitPushHexString(&out, allocator, try requireStringArg(args[1]));
@@ -127,8 +132,8 @@ pub fn registerBoltMacros(table: *MacroTable) !void {
     try table.register("BOLT_SMB_LOCK_SUFFIX", .{ .arity = 0, .param_types = &.{}, .expand_fn = suffixExpand(&smb_lock_suffix) });
     try table.register("BOLT_SMB_UNLOCK_SUFFIX", .{ .arity = 0, .param_types = &.{}, .expand_fn = suffixExpand(&smb_unlock_suffix) });
     try table.register("BOLT_MS_LOCK_SUFFIX", .{ .arity = 0, .param_types = &.{}, .expand_fn = suffixExpand(&ms_lock_suffix) });
-    const string_types = [_]ParamType{.string} ** 11;
-    const ms_string_types = [_]ParamType{.string} ** 6;
+    const string_types: [11]ParamType = @splat(.string);
+    const ms_string_types: [6]ParamType = @splat(.string);
     try table.register("BOLT_SMB_LOCK", .{ .arity = 11, .param_types = &string_types, .expand_fn = smbLockExpand });
     try table.register("BOLT_MS_LOCK", .{ .arity = 6, .param_types = &ms_string_types, .expand_fn = msLockExpand });
     try table.register("BOLT_P2P_LOCK", .{ .arity = 1, .param_types = &.{.string}, .expand_fn = p2pLockExpand });

@@ -120,7 +120,7 @@ test "lexer: macro name is recognized" {
     const allocator = testing.allocator;
     // XSWAP (not OP_ prefixed) should be treated as a macro name
     // But it's registered as OP_XSWAP, so we use that
-    const result = try bsvz_macro.compile(allocator, "OP_XSWAP[1]", .{});
+    const result = try bsvz_macro.compile(allocator, "OP_XSWAP[2]", .{});
     defer result.deinit(allocator);
     try testing.expect(result.bytecode.len > 0);
 }

@@ -8,7 +8,7 @@ test "bridge: addP2pkhOutput produces 25-byte locking script" {
     var builder = bsvz.transaction.Builder.init(allocator);
     defer builder.deinit();
 
-    const hash = [_]u8{0x01} ** 20;
+    const hash: [20]u8 = @splat(0x01);
     try bsvz_macro.bridge.wallet.addP2pkhOutput(&builder, &hash, 1000, .{});
     try testing.expectEqual(@as(usize, 1), builder.outputs.items.len);
     const out = builder.outputs.items[0];
@@ -24,7 +24,7 @@ test "bridge: addP2pkhOutput rejects wrong-length hash" {
     const allocator = testing.allocator;
     var builder = bsvz.transaction.Builder.init(allocator);
     defer builder.deinit();
-    const bad_hash = [_]u8{0x02} ** 19;
+    const bad_hash: [19]u8 = @splat(0x02);
     try testing.expectError(error.ValError, bsvz_macro.bridge.wallet.addP2pkhOutput(&builder, &bad_hash, 1000, .{}));
 }
 
@@ -33,7 +33,7 @@ test "bridge: addP2shOutput produces 23-byte locking script" {
     var builder = bsvz.transaction.Builder.init(allocator);
     defer builder.deinit();
 
-    const hash = [_]u8{0x03} ** 20;
+    const hash: [20]u8 = @splat(0x03);
     try bsvz_macro.bridge.wallet.addP2shOutput(&builder, &hash, 2000, .{});
     try testing.expectEqual(@as(usize, 1), builder.outputs.items.len);
     const out = builder.outputs.items[0];

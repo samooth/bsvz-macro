@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const Opcode = @import("bsvz").script.opcode.Opcode;
 const builder = @import("bsvz").script.builder;
 const AstNode = @import("parser/ast.zig").AstNode;
@@ -7,11 +12,11 @@ const MacroTable = @import("expander/table.zig").MacroTable;
 const MacroDefinition = @import("expander/table.zig").MacroDefinition;
 const ParamType = @import("expander/table.zig").ParamType;
 
-fn emitOpcode(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, op: Opcode) !void {
+fn emitOpcode(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, op: Opcode) !void {
     try out.append(allocator, op.toByte());
 }
 
-fn emitMinimalPushInt(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) (std.mem.Allocator.Error || error{ InvalidOpcodeType, DataTooBig })!void {
+fn emitMinimalPushInt(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, value: i64) (std.mem.Allocator.Error || error{ InvalidOpcodeType, DataTooBig })!void {
     if (value == 0) {
         try out.append(allocator, Opcode.OP_0.toByte());
     } else if (value >= 1 and value <= 16) {
@@ -44,14 +49,16 @@ fn xswapExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]con
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const n = args[0].integer_literal;
     if (n < 1) return ExpandError.TypeMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
-    emitMinimalPushInt(&out, allocator, n - 1) catch return ExpandError.TypeMismatch;
-    try emitOpcode(&out, allocator, .OP_PICK);
+    if (n == 1) return out.toOwnedSlice(allocator);
+    var i: i64 = 0;
+    while (i < n - 2) : (i += 1) {
+        emitMinimalPushInt(&out, allocator, n - 2) catch return ExpandError.TypeMismatch;
+        try emitOpcode(&out, allocator, .OP_ROLL);
+    }
     emitMinimalPushInt(&out, allocator, n - 1) catch return ExpandError.TypeMismatch;
     try emitOpcode(&out, allocator, .OP_ROLL);
-    try emitOpcode(&out, allocator, .OP_SWAP);
-    try emitOpcode(&out, allocator, .OP_DROP);
     return out.toOwnedSlice(allocator);
 }
 
@@ -61,7 +68,7 @@ fn xdropExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]con
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const n = args[0].integer_literal;
     if (n < 1) return ExpandError.TypeMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     emitMinimalPushInt(&out, allocator, n - 1) catch return ExpandError.TypeMismatch;
     try emitOpcode(&out, allocator, .OP_ROLL);
@@ -75,7 +82,7 @@ fn xrotExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]cons
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const n = args[0].integer_literal;
     if (n < 1) return ExpandError.TypeMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     emitMinimalPushInt(&out, allocator, n - 1) catch return ExpandError.TypeMismatch;
     try emitOpcode(&out, allocator, .OP_ROLL);
@@ -84,7 +91,7 @@ fn xrotExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]cons
 
 fn hashcatExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = args; _ = body; _ = table;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitOpcode(&out, allocator, .OP_DUP);
     try emitOpcode(&out, allocator, .OP_SHA256);
@@ -95,7 +102,7 @@ fn hashcatExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
 
 fn ifdupExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = args; _ = body; _ = table;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitOpcode(&out, allocator, .OP_DUP);
     try emitOpcode(&out, allocator, .OP_IF);
@@ -106,9 +113,8 @@ fn ifdupExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]con
 
 fn safeDivExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = args; _ = body; _ = table;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
-    try emitOpcode(&out, allocator, .OP_SWAP);
     try emitOpcode(&out, allocator, .OP_DUP);
     try emitOpcode(&out, allocator, .OP_0NOTEQUAL);
     try emitOpcode(&out, allocator, .OP_VERIFY);
@@ -122,7 +128,7 @@ fn rangeCheckExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
     if (args[0] != .integer_literal or args[1] != .integer_literal) return ExpandError.TypeMismatch;
     const min = args[0].integer_literal;
     const max = args[1].integer_literal;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitOpcode(&out, allocator, .OP_DUP);
     emitMinimalPushInt(&out, allocator, min) catch return ExpandError.TypeMismatch;
@@ -137,11 +143,11 @@ fn rangeCheckExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
 
 fn p2pkhFromPubkeyExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = args; _ = body; _ = table;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try emitOpcode(&out, allocator, .OP_DUP);
     try emitOpcode(&out, allocator, .OP_HASH160);
-    const placeholder = [_]u8{0} ** 20;
+    const placeholder: [20]u8 = @splat(0);
     builder.appendPushData(&out, allocator, &placeholder) catch return ExpandError.TypeMismatch;
     try emitOpcode(&out, allocator, .OP_EQUALVERIFY);
     try emitOpcode(&out, allocator, .OP_CHECKSIG);
@@ -150,11 +156,14 @@ fn p2pkhFromPubkeyExpand(allocator: std.mem.Allocator, args: []const AstNode, bo
 
 fn verifyAllExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
-    if (args.len < 1) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    if (args.len != 1) return ExpandError.ArityMismatch;
+    if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
+    const n = args[0].integer_literal;
+    if (n < 1) return ExpandError.TypeMismatch;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
-    // BOOLAND chain: pop N items, verify all are true
-    for (1..args.len) |_| {
+    var i: i64 = 1;
+    while (i < n) : (i += 1) {
         try emitOpcode(&out, allocator, .OP_BOOLAND);
     }
     try emitOpcode(&out, allocator, .OP_VERIFY);
@@ -163,11 +172,14 @@ fn verifyAllExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[
 
 fn verifyAnyExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
-    if (args.len < 1) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    if (args.len != 1) return ExpandError.ArityMismatch;
+    if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
+    const n = args[0].integer_literal;
+    if (n < 1) return ExpandError.TypeMismatch;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
-    // BOOLOR chain: pop N items, verify at least one is true
-    for (1..args.len) |_| {
+    var i: i64 = 1;
+    while (i < n) : (i += 1) {
         try emitOpcode(&out, allocator, .OP_BOOLOR);
     }
     try emitOpcode(&out, allocator, .OP_VERIFY);
@@ -180,7 +192,7 @@ fn pushTxFragmentExpand(allocator: std.mem.Allocator, args: []const AstNode, bod
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const n = args[0].integer_literal;
     if (n < 1 or n > 10) return ExpandError.TypeMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // PUSHTX helper: PICK n; DUP; HASH256; CAT
     // Per WP1605 (nChain, 2021) section 1.2 message construction:
@@ -206,7 +218,7 @@ const SECP256K1_N: [32]u8 = .{
     0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
 };
 const SECP256K1_N_HALF: [32]u8 = .{
-    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
 };
 
@@ -253,12 +265,12 @@ const PUSHTX_BIT_SHIFT_DATA = [_]struct {
     },
 };
 
-fn emitPushBytes(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
+fn emitPushBytes(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
     if (data.len > 520) return ExpandError.Overflow;
     builder.appendPushData(out, allocator, data) catch return ExpandError.OutOfMemory;
 }
 
-fn emitPushBytesSafe(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
+fn emitPushBytesSafe(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
     // Like emitPushBytes but always uses OP_PUSHDATA1 to avoid ambiguity
     // when the data starts with a byte that could be interpreted as a
     // push opcode. The bsvz appendPushData uses the length as a direct
@@ -270,11 +282,10 @@ fn emitPushBytesSafe(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Alloca
     try out.appendSlice(allocator, data);
 }
 
-fn emitPushInt32LE(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) ExpandError!void {
-    if (value < 0 or value > 0xffffffff) return ExpandError.Overflow;
-    const v: u32 = @intCast(value);
-    const bytes: [4]u8 = .{ @truncate(v), @truncate(v >> 8), @truncate(v >> 16), @truncate(v >> 24) };
-    try emitPushBytes(out, allocator, &bytes);
+fn emitPushSighashByte(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, value: i64) ExpandError!void {
+    if (value < 0 or value > 0xff) return ExpandError.Overflow;
+    const b: [1]u8 = .{@intCast(value)};
+    try emitPushBytes(out, allocator, &b);
 }
 
 fn hexCharVal(c: u8) u4 {
@@ -299,7 +310,7 @@ fn decodeHex(out: []u8, hex: []const u8) bool {
     return true;
 }
 
-fn emitPushHexString(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
+fn emitPushHexString(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
     const hex_str = if (raw.len >= 2 and raw[0] == '0' and (raw[1] == 'x' or raw[1] == 'X'))
         raw[2..]
     else
@@ -319,7 +330,7 @@ fn requireStringArg(arg: AstNode) ExpandError![]const u8 {
 fn pushTxTocanonicalExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 0) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [toCanonical]: force s in [0, n/2]; if s > n/2, replace with n - s.
     try emitOpcode(&out, allocator, .OP_DUP);
@@ -336,7 +347,7 @@ fn pushTxTocanonicalExpand(allocator: std.mem.Allocator, args: []const AstNode, 
 fn pushTxConcatenationsExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]const AstNode, table: *const MacroTable) ExpandError![]const u8 {
     _ = body; _ = table;
     if (args.len != 0) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [concatenations]: build DER bytes (30 || len || 02 20 Gx 02 || s) from r (below) and s (top).
     // Per WP1605 [concatenations]:= OP_SIZE OP_DUP <0x24> OP_ADD <0x30> OP_SWAP OP_CAT
@@ -369,7 +380,7 @@ fn reverseEndianness32(allocator: std.mem.Allocator) ExpandError![]u8 {
     // Total: 93 opcodes. This is the main contributor to the ~228 bytes
     // of endianness overhead in the full PUSHTX (per Federico Barbacovi's
     // article, https://hackmd.io/@federicobarbacovi/By6zkFmfyl).
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // OP_1 OP_SPLIT repeated 31 times: splits off the last byte 31 times,
     // leaving 31 single-byte items + 1 remaining byte on the stack.
@@ -397,7 +408,7 @@ fn pushTxToderExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     // Without this reversal, the DER signature has s in little-endian
     // (from OP_ADD/OP_MOD math) instead of big-endian (required by DER),
     // producing an invalid signature. We add the reversal here.
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     const canonical = try pushTxTocanonicalExpand(allocator, args, null, table);
     defer allocator.free(canonical);
@@ -416,7 +427,7 @@ fn pushTxSignExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
     if (args.len != 1) return ExpandError.ArityMismatch;
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const sighash = args[0].integer_literal;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [sign] with k=a=1: OP_HASH256 <Gx> OP_ADD <n> OP_MOD [toDER] <sighash> OP_CAT <Gcomp> OP_CAT
     try emitOpcode(&out, allocator, .OP_HASH256);
@@ -427,14 +438,13 @@ fn pushTxSignExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
     const toder = try pushTxToderExpand(allocator, &.{}, null, table);
     defer allocator.free(toder);
     try out.appendSlice(allocator, toder);
-    try emitPushInt32LE(&out, allocator, sighash);
+    try emitPushSighashByte(&out, allocator, sighash);
     try emitOpcode(&out, allocator, .OP_CAT);
     // Gcompressed = 0x02 || Gx (33 bytes)
     var gcomp: [33]u8 = undefined;
     gcomp[0] = 0x02;
     @memcpy(gcomp[1..33], &SECP256K1_GX);
     try emitPushBytes(&out, allocator, &gcomp);
-    try emitOpcode(&out, allocator, .OP_CAT);
     return out.toOwnedSlice(allocator);
 }
 
@@ -453,7 +463,7 @@ fn pushTxTocanonicalFastExpand(allocator: std.mem.Allocator, args: []const AstNo
     _ = body;
     _ = table;
     if (args.len != 0) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [toCanonical_FAST]: identical main-stack effect to [toCanonical]; n is
     // pushed literally (the alt stack is reserved for Gx in [concatenations_FAST]
@@ -473,7 +483,7 @@ fn pushTxConcatenationsFastExpand(allocator: std.mem.Allocator, args: []const As
     _ = body;
     _ = table;
     if (args.len != 0) return ExpandError.ArityMismatch;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [concatenations_FAST]: identical to [concatenations] but the 0x02 0x20 || Gx
     // || 0x02 tag is assembled inline from the Gx kept on the alt stack instead
@@ -505,7 +515,7 @@ fn pushTxToderFastExpand(allocator: std.mem.Allocator, args: []const AstNode, bo
     _ = body;
     if (args.len != 0) return ExpandError.ArityMismatch;
     // [toDER_FAST]:= [toCanonical_FAST] [reverseEndianness32] [concatenations_FAST]
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     const canonical = try pushTxTocanonicalFastExpand(allocator, args, null, table);
     defer allocator.free(canonical);
@@ -524,7 +534,7 @@ fn pushTxSignFastExpand(allocator: std.mem.Allocator, args: []const AstNode, bod
     if (args.len != 1) return ExpandError.ArityMismatch;
     if (args[0] != .integer_literal) return ExpandError.TypeMismatch;
     const sighash = args[0].integer_literal;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [sign_FAST]:= OP_HASH256 <Gx> OP_DUP OP_TOALTSTACK OP_ADD <n> OP_MOD
     //   [toDER_FAST] <sighash> OP_CAT <Gcomp> OP_CAT
@@ -538,14 +548,13 @@ fn pushTxSignFastExpand(allocator: std.mem.Allocator, args: []const AstNode, bod
     const toder = try pushTxToderFastExpand(allocator, &.{}, null, table);
     defer allocator.free(toder);
     try out.appendSlice(allocator, toder);
-    try emitPushInt32LE(&out, allocator, sighash);
+    try emitPushSighashByte(&out, allocator, sighash);
     try emitOpcode(&out, allocator, .OP_CAT);
     // Gcompressed = 0x02 || Gx (33 bytes)
     var gcomp: [33]u8 = undefined;
     gcomp[0] = 0x02;
     @memcpy(gcomp[1..33], &SECP256K1_GX);
     try emitPushBytes(&out, allocator, &gcomp);
-    try emitOpcode(&out, allocator, .OP_CAT);
     return out.toOwnedSlice(allocator);
 }
 
@@ -554,7 +563,7 @@ fn pushTxOutputsRequestExpand(allocator: std.mem.Allocator, args: []const AstNod
     if (args.len != 2) return ExpandError.ArityMismatch;
     const item8_hex = try requireStringArg(args[0]);
     const items10_11_hex = try requireStringArg(args[1]);
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [outputsRequest]:= OP_2DUP OP_HASH256 OP_SWAP <item 8> OP_CAT OP_SWAP OP_CAT <item 10 and 11> OP_CAT
     try emitOpcode(&out, allocator, .OP_2DUP);
@@ -574,7 +583,7 @@ fn pushTxOutputsRequestFastExpand(allocator: std.mem.Allocator, args: []const As
     if (args.len != 2) return ExpandError.ArityMismatch;
     const item8_hex = try requireStringArg(args[0]);
     const items10_11_hex = try requireStringArg(args[1]);
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // [outputsRequest_FAST] per WP1605 §1.4 (alt-stack optimisation):
     //   OP_2DUP OP_CAT OP_TOALTSTACK OP_SWAP OP_CAT OP_HASH256
@@ -610,7 +619,7 @@ fn pelsLockingScriptExpand(allocator: std.mem.Allocator, args: []const AstNode, 
     defer allocator.free(pk_bytes);
     if (pk_bytes.len != 20) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     const orq = try pushTxOutputsRequestExpand(allocator, args[1..3], null, table);
@@ -653,7 +662,7 @@ fn pelsLockingScriptFastExpand(allocator: std.mem.Allocator, args: []const AstNo
     defer allocator.free(pk_bytes);
     if (pk_bytes.len != 20) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     // WP1605 §1.4 optimised PELS: [outputsRequest_FAST] [sign] + tail.
@@ -706,7 +715,7 @@ fn pelsLockingScriptBitShiftExpand(allocator: std.mem.Allocator, args: []const A
     defer allocator.free(pk_bytes);
     if (pk_bytes.len != 20) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     const orq = try pushTxOutputsRequestExpand(allocator, args[2..4], null, table);
@@ -748,7 +757,7 @@ fn pushTxSignBitShiftExpand(allocator: std.mem.Allocator, args: []const AstNode,
     const idx: usize = @intCast(security - 2);
     const data = PUSHTX_BIT_SHIFT_DATA[idx];
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     // PUSHTX_BIT_SHIFT: take top of stack (the message hash digest z = HASH256(preimage)),
     // right-shift by `security` bits, then build the DER signature inline.
@@ -770,20 +779,20 @@ fn pushTxSignBitShiftExpand(allocator: std.mem.Allocator, args: []const AstNode,
     emitMinimalPushInt(&out, allocator, @intCast(security)) catch return ExpandError.TypeMismatch;
     try emitOpcode(&out, allocator, .OP_RSHIFT);
 
-    // Build the prefix || R || 0x0220 blob.
+    // Build the prefix || R_x || 0x0220 blob.
     // prefix is 5 bytes (security=2) or 4 bytes (security=3), stored as [5]u8 with 0-padding.
     const prefix_len: usize = data.prefix_len;
-    const R_len: usize = data.R.len;
+    const R_len: usize = 32;
     const total_len: usize = prefix_len + R_len + 2; // 2 bytes for 0x0220
     var blob: [5 + 33 + 2]u8 = undefined;
     @memcpy(blob[0..prefix_len], data.signature_prefix[0..prefix_len]);
-    @memcpy(blob[prefix_len..prefix_len + R_len], &data.R);
+    @memcpy(blob[prefix_len..prefix_len + R_len], data.R[1..33]);
     blob[prefix_len + R_len] = 0x02;
     blob[prefix_len + R_len + 1] = 0x20;
     try emitPushBytes(&out, allocator, blob[0..total_len]);
     try emitOpcode(&out, allocator, .OP_SWAP);
     try emitOpcode(&out, allocator, .OP_CAT);
-    try emitPushInt32LE(&out, allocator, sighash);
+    try emitPushSighashByte(&out, allocator, sighash);
     try emitOpcode(&out, allocator, .OP_CAT);
     try emitPushBytes(&out, allocator, &data.P);
     try emitOpcode(&out, allocator, .OP_CHECKSIG);

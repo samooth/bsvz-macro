@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const Opcode = @import("bsvz").script.opcode.Opcode;
 const builder = @import("bsvz").script.builder;
 const AstNode = @import("../parser/ast.zig").AstNode;
@@ -14,6 +19,7 @@ const LimitSet = @import("../lib.zig").LimitSet;
 const StandardnessFlags = @import("../lib.zig").StandardnessFlags;
 const DiagnosticList = @import("../diagnostics.zig").DiagnosticList;
 const SourceLocation = @import("../diagnostics.zig").SourceLocation;
+const Trace = @import("../trace.zig").Trace;
 
 const max_recursion_depth = 32;
 const max_expansion_opcodes = 1_000_000;
@@ -27,6 +33,8 @@ pub const Expander = struct {
     total_opcodes: usize = 0,
     diagnostics: ?*DiagnosticList = null,
     stmt_locs: []const SourceLocation = &.{},
+    trace: ?*Trace = null,
+    trace_depth: u8 = 0,
 
     pub fn init(table: *const MacroTable, options: CompileOptions) Expander {
         return .{
@@ -42,19 +50,59 @@ pub const Expander = struct {
         allocator: std.mem.Allocator,
         nodes: []const AstNode,
     ) ExpandError![]const u8 {
-        var out: std.ArrayListUnmanaged(u8) = .empty;
+        var out: ArrayListCompat(u8) = .empty;
         defer out.deinit(allocator);
+        self.trace_depth += 1;
+        defer self.trace_depth -= 1;
 
         for (nodes, 0..) |node, i| {
+            const record_trace = self.trace != null and self.trace_depth == 1;
+            const start_len: u32 = @intCast(out.items.len);
+            const label: ?[]const u8 = if (record_trace) self.allocTraceLabel(node) else null;
+            const loc: SourceLocation = if (i < self.stmt_locs.len) self.stmt_locs[i] else .{
+                .line = 0,
+                .column = 0,
+                .offset = 0,
+                .length = 0,
+            };
+
             const bytes = self.expandNode(allocator, node) catch |e| {
+                if (label) |name| self.trace.?.allocator.free(name);
                 self.reportExpand(e, i);
                 return e;
             };
             defer allocator.free(bytes);
             try out.appendSlice(allocator, bytes);
+
+            if (record_trace and label != null) {
+                self.trace.?.expansions.append(self.trace.?.allocator, .{
+                    .name = label.?,
+                    .source_offset = loc.offset,
+                    .source_length = loc.length,
+                    .byte_offset = start_len,
+                    .byte_length = @intCast(out.items.len - start_len),
+                    .line = loc.line,
+                    .column = loc.column,
+                }) catch {};
+            }
         }
 
         return out.toOwnedSlice(allocator);
+    }
+
+    fn allocTraceLabel(self: *Expander, node: AstNode) ?[]const u8 {
+        const trace = self.trace orelse return null;
+        const name: []const u8 = switch (node) {
+            .macro_invocation => |m| m.name,
+            .opcode_literal => |op| op.name(),
+            .loop_block => "LOOP",
+            .conditional => "@conditional",
+            .compile_error => "@compileError",
+            .integer_literal, .string_literal => "push",
+            .block => "block",
+            .iterator_ref => "<iterator>",
+        };
+        return trace.allocator.dupe(u8, name) catch null;
     }
 
     fn reportExpand(self: *Expander, err: anyerror, stmt_index: usize) void {
@@ -71,18 +119,18 @@ pub const Expander = struct {
             .opcode_literal => |op| {
                 self.total_opcodes += 1;
                 if (self.total_opcodes > max_expansion_opcodes) return ExpandError.Overflow;
-                var out: std.ArrayListUnmanaged(u8) = .empty;
+                var out: ArrayListCompat(u8) = .empty;
                 try out.append(allocator, op.toByte());
                 return out.toOwnedSlice(allocator);
             },
             .integer_literal => |val| {
-                var out: std.ArrayListUnmanaged(u8) = .empty;
+                var out: ArrayListCompat(u8) = .empty;
                 emitMinimalPushInt(&out, allocator, val) catch return ExpandError.TypeMismatch;
                 return out.toOwnedSlice(allocator);
             },
             .string_literal => |str| {
                 // Try hex decode first, else treat as raw bytes
-                var out: std.ArrayListUnmanaged(u8) = .empty;
+                var out: ArrayListCompat(u8) = .empty;
                 if (str.len >= 2 and str[0] == '0' and str[1] == 'x') {
                     const hex_str = str[2..];
                     if (hex_str.len % 2 != 0) return ExpandError.TypeMismatch;
@@ -182,7 +230,7 @@ pub const Expander = struct {
         if (!bodyReferencesIterator(loop.body, loop.iterator_var)) {
             const bytes = try self.expand(allocator, loop.body);
             errdefer allocator.free(bytes);
-            var repeated: std.ArrayListUnmanaged(u8) = .empty;
+            var repeated: ArrayListCompat(u8) = .empty;
             defer repeated.deinit(allocator);
             for (0..@as(usize, @intCast(loop.bound))) |_| {
                 try repeated.appendSlice(allocator, bytes);
@@ -191,7 +239,7 @@ pub const Expander = struct {
             return repeated.toOwnedSlice(allocator);
         }
 
-        var out: std.ArrayListUnmanaged(u8) = .empty;
+        var out: ArrayListCompat(u8) = .empty;
         defer out.deinit(allocator);
 
         for (0..@as(usize, @intCast(loop.bound))) |i| {
@@ -312,7 +360,7 @@ pub const Expander = struct {
 
 const unknownLocation: SourceLocation = .{ .line = 0, .column = 0, .offset = 0, .length = 0 };
 
-fn emitMinimalPushInt(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) (std.mem.Allocator.Error || error{ InvalidOpcodeType, DataTooBig })!void {
+fn emitMinimalPushInt(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, value: i64) (std.mem.Allocator.Error || error{ InvalidOpcodeType, DataTooBig })!void {
     if (value == 0) {
         try out.append(allocator, Opcode.OP_0.toByte());
     } else if (value >= 1 and value <= 16) {

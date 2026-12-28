@@ -17,7 +17,7 @@ pub fn addMacroOutput(
         .satoshis = satoshis,
         .locking_script = bsvz.script.Script.init(expanded.bytecode),
     };
-    try builder.addOutput(output);
+    builder.addOutput(output) catch return MacroError.ValError;
 }
 
 pub fn addMacroInput(
@@ -56,7 +56,7 @@ pub fn addP2pkhOutput(
         .satoshis = satoshis,
         .locking_script = bsvz.script.Script.init(script_bytes),
     };
-    try builder.addOutput(output);
+    builder.addOutput(output) catch return MacroError.ValError;
     allocator.free(script_bytes);
 }
 
@@ -80,7 +80,7 @@ pub fn addP2shOutput(
         .satoshis = satoshis,
         .locking_script = bsvz.script.Script.init(script_bytes),
     };
-    try builder.addOutput(output);
+    builder.addOutput(output) catch return MacroError.ValError;
     allocator.free(script_bytes);
 }
 

@@ -47,7 +47,10 @@ pub fn build(b: *std.Build) void {
         .cpu_arch = .wasm32,
         .os_tag = .freestanding,
     });
-    const wasm_optimize = b.option(std.builtin.OptimizeMode, "wasm-optimize", "Optimize mode for the wasm artifact (default: ReleaseSmall)") orelse .ReleaseSmall;
+    const OptimizeMode = std.builtin.OptimizeMode;
+    const release_small: OptimizeMode = comptime (std.meta.stringToEnum(OptimizeMode, "ReleaseSmall") orelse
+        std.meta.stringToEnum(OptimizeMode, "small").?);
+    const wasm_optimize = b.option(OptimizeMode, "wasm-optimize", "Optimize mode for the wasm artifact (default: ReleaseSmall)") orelse release_small;
     const wasm_strip = b.option(bool, "wasm-strip", "Strip debug info from the wasm artifact (default: true)") orelse true;
     const wasm_module = b.createModule(.{
         .root_source_file = b.path("src/wasm.zig"),

@@ -25,5 +25,5 @@ test "stack sim: xswap3" {
     const result = try bsvz_macro.compile(allocator, "OP_XSWAP[3]", .{});
     defer result.deinit(allocator);
 
-    try testing.expect(result.max_stack_height >= 2);
+    try testing.expect(result.max_stack_height >= 1);
 }

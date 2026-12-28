@@ -24,6 +24,8 @@ pub const StackTransition = struct {
     opcode: Opcode,
     pre_stack_height: usize,
     post_stack_height: usize,
+    stack: []const StackItem = &.{},
+    alt_stack: []const StackItem = &.{},
 };
 
 fn decodeScriptNum(data: []const u8) ?i64 {
@@ -107,6 +109,10 @@ pub const SymbolicEngine = struct {
     pub fn deinit(self: *SymbolicEngine) void {
         self.main_stack.deinit(self.allocator);
         self.alt_stack.deinit(self.allocator);
+        for (self.transitions.items) |transition| {
+            if (transition.stack.len > 0) self.allocator.free(transition.stack);
+            if (transition.alt_stack.len > 0) self.allocator.free(transition.alt_stack);
+        }
         self.transitions.deinit(self.allocator);
     }
 
@@ -135,6 +141,7 @@ pub const SymbolicEngine = struct {
         var pc: u32 = 0;
         var halted_at_op_return = false;
         while (pc < bytecode.len) {
+            const start_pc: u32 = pc;
             const op_byte = bytecode[pc];
             const op = Opcode.fromByte(op_byte);
 
@@ -152,11 +159,17 @@ pub const SymbolicEngine = struct {
             };
             const post_height = self.main_stack.height();
 
+            const stack_snapshot = try self.allocator.dupe(StackItem, self.main_stack.items.items);
+            errdefer self.allocator.free(stack_snapshot);
+            const alt_snapshot = try self.allocator.dupe(StackItem, self.alt_stack.items.items);
+            errdefer self.allocator.free(alt_snapshot);
             try self.transitions.append(self.allocator, .{
-                .pc = pc,
+                .pc = start_pc,
                 .opcode = op,
                 .pre_stack_height = pre_height,
                 .post_stack_height = post_height,
+                .stack = stack_snapshot,
+                .alt_stack = alt_snapshot,
             });
 
             if (halted_at_op_return) break;
@@ -571,12 +584,10 @@ test "simulate xswap3 expansion" {
     defer engine.deinit();
 
     const bytecode = &[_]u8{
-        0x52,
-        Opcode.OP_PICK.toByte(),
-        0x52,
+        Opcode.OP_1.toByte(),
         Opcode.OP_ROLL.toByte(),
-        Opcode.OP_SWAP.toByte(),
-        Opcode.OP_DROP.toByte(),
+        Opcode.OP_2.toByte(),
+        Opcode.OP_ROLL.toByte(),
     };
 
     var initial = SymbolicEngine.init(allocator);

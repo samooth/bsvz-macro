@@ -12,6 +12,18 @@ const testing = std.testing;
 // ships a reduced std.time with no Timer/Instant/nanoTimestamp.
 
 fn monotonicMs() i64 {
+    if (comptime @import("builtin").os.tag == .windows) {
+        const kernel32 = struct {
+            extern "kernel32" fn QueryPerformanceCounter(lpPerformanceCount: *i64) callconv(.winapi) std.os.windows.BOOL;
+            extern "kernel32" fn QueryPerformanceFrequency(lpFrequency: *i64) callconv(.winapi) std.os.windows.BOOL;
+        };
+        var counter: i64 = 0;
+        var freq: i64 = 1;
+        _ = kernel32.QueryPerformanceCounter(&counter);
+        _ = kernel32.QueryPerformanceFrequency(&freq);
+        if (freq == 0) return 0;
+        return @intCast(@divTrunc(@as(i128, counter) * 1000, freq));
+    }
     var ts: std.c.timespec = undefined;
     _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
     return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);

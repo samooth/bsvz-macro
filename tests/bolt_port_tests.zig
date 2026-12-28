@@ -5,6 +5,11 @@
 // layouts the b017 templates produce (leading data pushes + static suffix).
 
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const testing = std.testing;
 const bsvz_macro = @import("bsvz-macro");
 const bsvz = @import("bsvz");
@@ -43,10 +48,10 @@ test "bolt port: suffix macros are deterministic" {
     try testing.expectEqualSlices(u8, a.bytecode, b.bytecode);
 }
 
-const zeros16 = "0x" ++ "00" ** 16;
-const zeros20 = "0x" ++ "00" ** 20;
-const zeros36 = "0x" ++ "00" ** 36;
-const issuer33 = "0x02" ++ "11" ** 32;
+const zeros16 = "0x" ++ "00000000000000000000000000000000";
+const zeros20 = "0x" ++ "0000000000000000000000000000000000000000";
+const zeros36 = "0x" ++ "000000000000000000000000000000000000000000000000000000000000000000000000";
+const issuer33 = "0x02" ++ "1111111111111111111111111111111111111111111111111111111111111111";
 
 test "bolt port: BOLT_SMB_LOCK with genesis args ends in the golden suffix" {
     const allocator = testing.allocator;
@@ -77,7 +82,7 @@ test "bolt port: BOLT_MS_LOCK with genesis args ends in the golden suffix" {
 
 test "bolt port: BOLT_SMB_LOCK field pushes match the b017 data layout" {
     const allocator = testing.allocator;
-    const balance = "0xfeffffffffff1f00" ++ "00" ** 8;
+    const balance = "0xfeffffffffff1f00" ++ "0000000000000000";
     const txo_type = "0x21";
     const src = "BOLT_SMB_LOCK[" ++ balance ++ ", " ++ zeros16 ++ ", " ++ zeros20 ++ ", " ++
         zeros20 ++ ", " ++ zeros20 ++ ", " ++ zeros36 ++ ", " ++ txo_type ++ ", 0x00, " ++
@@ -101,7 +106,7 @@ test "bolt port: BOLT_SMB_LOCK field pushes match the b017 data layout" {
 
 test "bolt port: BOLT_P2P_LOCK emits the b017 pay2Proof lock layout" {
     const allocator = testing.allocator;
-    const pkh = "0x" ++ "ab" ** 20;
+    const pkh = "0x" ++ "abababababababababababababababababababab";
     // the p2p lock runs on top of the unlock's <sig> <pub> <marker> items
     const unlocking = [_]bsvz_macro.StackItem{
         .{ .type = .signature },
@@ -113,7 +118,7 @@ test "bolt port: BOLT_P2P_LOCK emits the b017 pay2Proof lock layout" {
 
     // expected: 03 02 b0 17 (push the marker payload) | 88 | 76 | a9 | 14 <20-byte pkh> | 88 | ac
     const Opcode = bsvz.script.opcode.Opcode;
-    var expected: std.ArrayListUnmanaged(u8) = .empty;
+    var expected: ArrayListCompat(u8) = .empty;
     defer expected.deinit(allocator);
     try expected.append(allocator, 3);
     try expected.appendSlice(allocator, &bolt.p2p_marker);
@@ -132,8 +137,8 @@ test "bolt port: BOLT_P2P_LOCK emits the b017 pay2Proof lock layout" {
 
 test "bolt port: BOLT_P2P_UNLOCK emits sig, pubkey, then the b017 marker" {
     const allocator = testing.allocator;
-    const sig = "0x30" ++ "45" ** 72;
-    const pubkey_hex = "0x02" ++ "33" ** 32;
+    const sig = "0x30" ++ "454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545";
+    const pubkey_hex = "0x02" ++ "3333333333333333333333333333333333333333333333333333333333333333";
     const result = try bsvz_macro.compile(allocator, "BOLT_P2P_UNLOCK[" ++ sig ++ ", " ++ pubkey_hex ++ "]", .{});
     defer result.deinit(allocator);
 

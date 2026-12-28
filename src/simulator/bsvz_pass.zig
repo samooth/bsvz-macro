@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const bsvz = @import("bsvz");
 const options_mod = @import("../options.zig");
 
@@ -119,7 +124,7 @@ fn itemBytes(item: StackItem, scratch: *[8]u8) ?[]const u8 {
 
 /// Serializes items as a canonical run of data pushes.
 fn encodePushes(allocator: std.mem.Allocator, items: []const []const u8) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     errdefer out.deinit(allocator);
     for (items) |item| {
         bsvz.script.builder.appendPushData(&out, allocator, item) catch return error.OutOfMemory;

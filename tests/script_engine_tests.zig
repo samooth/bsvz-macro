@@ -71,7 +71,7 @@ test "script_engine: bsvz ScriptEngine can run a simple push script" {
     // Smoke test: verify that the bsvz ScriptEngine integration works
     // by running a trivial script that just pushes a value.
     const allocator = testing.allocator;
-    const z_bytes = [_]u8{0x42} ** 32;
+    const z_bytes: [32]u8 = @splat(0x42);
     // The helper prepends a 32-byte push of z_bytes, then runs the
     // expansion. With an empty expansion, the top of the stack should
     // be the 32-byte z value.
@@ -85,9 +85,9 @@ test "script_engine: PUSHTX_SIGN_FAST matches PUSHTX_SIGN byte-for-byte" {
     // Three fixed preimages. Chosen so at least one exercises the
     // canonical-form branch (s > n/2).
     const preimages = [_][]const u8{
-        &[_]u8{0x00} ** 32,
-        &[_]u8{0xff} ** 32,
-        &[_]u8{0x7f} ** 32,
+        &@as([32]u8, @splat(0x00)),
+        &@as([32]u8, @splat(0xff)),
+        &@as([32]u8, @splat(0x7f)),
     };
 
     for (preimages) |preimage| {

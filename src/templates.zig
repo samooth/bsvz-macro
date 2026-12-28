@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const bsvz = @import("bsvz");
 const Opcode = bsvz.script.opcode.Opcode;
 const builder = bsvz.script.builder;
@@ -9,15 +14,15 @@ const ParamType = @import("expander/table.zig").ParamType;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-fn emitOpcode(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, op: Opcode) !void {
+fn emitOpcode(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, op: Opcode) !void {
     try out.append(allocator, op.toByte());
 }
 
-fn emitPushData(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
+fn emitPushData(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, data: []const u8) ExpandError!void {
     builder.appendPushData(out, allocator, data) catch return ExpandError.OutOfMemory;
 }
 
-fn emitPushHex(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
+fn emitPushHex(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, raw: []const u8) ExpandError!void {
     const hex_str = if (raw.len >= 2 and raw[0] == '0' and (raw[1] == 'x' or raw[1] == 'X')) raw[2..] else raw;
     if (hex_str.len == 0 or (hex_str.len % 2) != 0) return ExpandError.TypeMismatch;
     const decoded = try allocator.alloc(u8, hex_str.len / 2);
@@ -26,7 +31,7 @@ fn emitPushHex(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, r
     try emitPushData(out, allocator, decoded);
 }
 
-fn emitPushHexFixed(allocator: std.mem.Allocator, out: *std.ArrayListUnmanaged(u8), raw: []const u8, expected_len: usize) ExpandError!void {
+fn emitPushHexFixed(allocator: std.mem.Allocator, out: *ArrayListCompat(u8), raw: []const u8, expected_len: usize) ExpandError!void {
     const hex_str = if (raw.len >= 2 and raw[0] == '0' and (raw[1] == 'x' or raw[1] == 'X')) raw[2..] else raw;
     if (hex_str.len == 0 or (hex_str.len % 2) != 0) return ExpandError.TypeMismatch;
     if (hex_str.len / 2 != expected_len) return ExpandError.TypeMismatch;
@@ -68,7 +73,7 @@ fn hexNibble(comptime c: u8) u4 {
     };
 }
 
-fn emitMinimalPushInt(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) ExpandError!void {
+fn emitMinimalPushInt(out: *ArrayListCompat(u8), allocator: std.mem.Allocator, value: i64) ExpandError!void {
     if (value == 0) {
         try out.append(allocator, Opcode.OP_0.toByte());
     } else if (value >= 1 and value <= 16) {
@@ -94,7 +99,7 @@ fn emitMinimalPushInt(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Alloc
     }
 }
 
-fn writeJsonEscaped(buf: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, s: []const u8) ExpandError!void {
+fn writeJsonEscaped(buf: *ArrayListCompat(u8), allocator: std.mem.Allocator, s: []const u8) ExpandError!void {
     for (s) |c| {
         switch (c) {
             '"' => try buf.appendSlice(allocator, "\\\""),
@@ -187,7 +192,7 @@ fn inscriptionExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     const content = args[0].string_literal;
     const content_type = args[1].string_literal;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_0);
@@ -210,7 +215,7 @@ fn inscriptionFullExpand(allocator: std.mem.Allocator, args: []const AstNode, bo
         if (arg != .string_literal) return ExpandError.TypeMismatch;
     }
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     if (args[0].string_literal.len > 0) {
@@ -244,7 +249,7 @@ fn lockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]cons
     const block_height = args[1].integer_literal;
     if (block_height < 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitMinimalPushInt(&out, allocator, block_height);
@@ -276,7 +281,7 @@ fn bsv21DeployExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     const max_supply = args[2].integer_literal;
     if (max_supply <= 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_0);
@@ -284,7 +289,7 @@ fn bsv21DeployExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     try emitPushData(&out, allocator, &ORD_MARKER);
     try emitOpcode(&out, allocator, Opcode.OP_1);
 
-    var json_buf: std.ArrayListUnmanaged(u8) = .empty;
+    var json_buf: ArrayListCompat(u8) = .empty;
     defer json_buf.deinit(allocator);
 
     try json_buf.appendSlice(allocator, "{\"p\":\"bsv-20\",\"op\":\"deploy+mint\",\"sym\":\"");
@@ -340,7 +345,7 @@ fn bsv21BurnExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[
 }
 
 fn emitBsv21Json(allocator: std.mem.Allocator, op: []const u8, token_id: []const u8, amount: i64) ExpandError![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_0);
@@ -348,7 +353,7 @@ fn emitBsv21Json(allocator: std.mem.Allocator, op: []const u8, token_id: []const
     try emitPushData(&out, allocator, &ORD_MARKER);
     try emitOpcode(&out, allocator, Opcode.OP_1);
 
-    var json_buf: std.ArrayListUnmanaged(u8) = .empty;
+    var json_buf: ArrayListCompat(u8) = .empty;
     defer json_buf.deinit(allocator);
 
     try json_buf.appendSlice(allocator, "{\"p\":\"bsv-20\",\"op\":\"");
@@ -359,6 +364,7 @@ fn emitBsv21Json(allocator: std.mem.Allocator, op: []const u8, token_id: []const
     var amt_buf: [32]u8 = undefined;
     const amt_str = std.fmt.bufPrint(&amt_buf, "{d}", .{amount}) catch return ExpandError.OutOfMemory;
     try json_buf.appendSlice(allocator, amt_str);
+    try json_buf.append(allocator, '"');
     try json_buf.append(allocator, '}');
 
     try emitPushData(&out, allocator, json_buf.items);
@@ -387,7 +393,7 @@ fn bsv20DeployExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     const mint_limit = args[3].integer_literal;
     if (mint_limit < 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_0);
@@ -395,7 +401,7 @@ fn bsv20DeployExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     try emitPushData(&out, allocator, &ORD_MARKER);
     try emitOpcode(&out, allocator, Opcode.OP_1);
 
-    var json_buf: std.ArrayListUnmanaged(u8) = .empty;
+    var json_buf: ArrayListCompat(u8) = .empty;
     defer json_buf.deinit(allocator);
 
     try json_buf.appendSlice(allocator, "{\"p\":\"bsv-20\",\"op\":\"deploy\",\"tick\":\"");
@@ -452,7 +458,7 @@ fn bsv20TransferExpand(allocator: std.mem.Allocator, args: []const AstNode, body
 }
 
 fn emitBsv20Json(allocator: std.mem.Allocator, op: []const u8, tick: []const u8, amount: i64) ExpandError![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_0);
@@ -460,7 +466,7 @@ fn emitBsv20Json(allocator: std.mem.Allocator, op: []const u8, tick: []const u8,
     try emitPushData(&out, allocator, &ORD_MARKER);
     try emitOpcode(&out, allocator, Opcode.OP_1);
 
-    var json_buf: std.ArrayListUnmanaged(u8) = .empty;
+    var json_buf: ArrayListCompat(u8) = .empty;
     defer json_buf.deinit(allocator);
 
     try json_buf.appendSlice(allocator, "{\"p\":\"bsv-20\",\"op\":\"");
@@ -489,7 +495,7 @@ fn mapSetExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]co
     if (args[0] != .string_literal) return ExpandError.TypeMismatch;
     if (args[1] != .string_literal) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_RETURN);
@@ -507,7 +513,7 @@ fn mapDelExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]co
     if (args.len != 1) return ExpandError.ArityMismatch;
     if (args[0] != .string_literal) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_RETURN);
@@ -535,7 +541,7 @@ fn ordlockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
     const price_sats = args[2].integer_literal;
     if (price_sats < 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try out.appendSlice(allocator, &ORDLOCK_PREFIX);
@@ -576,7 +582,7 @@ fn bEncodeExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
     const encoding = args[2].string_literal;
     const filename = args[3].string_literal;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_RETURN);
@@ -612,7 +618,7 @@ fn opnsLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
     const pow_bytes = try decodeHexOwned(allocator, pow, pow_hex.len / 2);
     defer allocator.free(pow_bytes);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try out.appendSlice(allocator, OPNS_CONTRACT);
@@ -647,7 +653,7 @@ fn opnsInscribeExpand(allocator: std.mem.Allocator, args: []const AstNode, body:
     const owner_script = try decodeHexOwned(allocator, owner_hex, expected_owner_len);
     defer allocator.free(owner_script);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, owner_script);
@@ -689,7 +695,7 @@ fn bcatHeaderExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
     const txids_hex_no_prefix = if (txids_hex.len >= 2 and txids_hex[0] == '0' and (txids_hex[1] == 'x' or txids_hex[1] == 'X')) txids_hex[2..] else txids_hex;
     if (txids_hex_no_prefix.len == 0 or (txids_hex_no_prefix.len % 64) != 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_RETURN);
@@ -724,7 +730,7 @@ fn bcatPartExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
     const data = try decodeHexOwned(allocator, data_hex, data_hex_no_prefix.len / 2);
     defer allocator.free(data);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_RETURN);
@@ -752,7 +758,7 @@ fn sigilNftExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
 
     const metadata = args[2].string_literal;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_HASH160);
@@ -793,7 +799,7 @@ fn stasContractExpand(allocator: std.mem.Allocator, args: []const AstNode, body:
     const schema = args[1].string_literal;
     if (schema.len == 0) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitOpcode(&out, allocator, Opcode.OP_DUP);
@@ -828,7 +834,7 @@ fn stasLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
     if (is_splittable < 0 or is_splittable > 1) return ExpandError.TypeMismatch;
 
     const template_bytes = @embedFile("stas_v2_template.hex");
-    var template_str = std.ArrayListUnmanaged(u8).initCapacity(allocator, template_bytes.len) catch return ExpandError.OutOfMemory;
+    var template_str = ArrayListCompat(u8).initCapacity(allocator, template_bytes.len) catch return ExpandError.OutOfMemory;
     defer template_str.deinit(allocator);
     try template_str.appendSlice(allocator, template_bytes);
 
@@ -837,19 +843,21 @@ fn stasLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
     var redemption_hex_buf: [40]u8 = undefined;
     const redemption_hex = std.fmt.bufPrint(&redemption_hex_buf, "{x}", .{redemption_pkh}) catch unreachable;
 
-    var script_hex = std.ArrayListUnmanaged(u8).initCapacity(allocator, template_str.items.len) catch return ExpandError.OutOfMemory;
+    var script_hex = ArrayListCompat(u8).initCapacity(allocator, template_str.items.len) catch return ExpandError.OutOfMemory;
     defer script_hex.deinit(allocator);
 
     var remaining = template_str.items;
     while (remaining.len > 0) {
         if (std.mem.startsWith(u8, remaining, "[destinationPublicKeyHash]")) {
             try script_hex.appendSlice(allocator, dest_hex);
-            remaining = remaining[34..];
+            remaining = remaining["[destinationPublicKeyHash]".len..];
         } else if (std.mem.startsWith(u8, remaining, "[redemptionPublicKeyHash]")) {
             try script_hex.appendSlice(allocator, redemption_hex);
-            remaining = remaining[26..];
+            remaining = remaining["[redemptionPublicKeyHash]".len..];
         } else {
-            script_hex.append(allocator, remaining[0]) catch return ExpandError.OutOfMemory;
+            if (remaining[0] != '\r' and remaining[0] != '\n') {
+                script_hex.append(allocator, remaining[0]) catch return ExpandError.OutOfMemory;
+            }
             remaining = remaining[1..];
         }
     }
@@ -859,7 +867,7 @@ fn stasLockExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]
     defer allocator.free(script_bytes);
     _ = std.fmt.hexToBytes(script_bytes, script_hex.items) catch return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
     try out.appendSlice(allocator, script_bytes);
 
@@ -889,7 +897,7 @@ fn stasSegmentExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     const pubkey = try decodeHexOwned(allocator, pubkey_hex, 33);
     defer allocator.free(pubkey);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitMinimalPushInt(&out, allocator, satoshis);
@@ -913,7 +921,7 @@ fn stasFundingExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     const funding_txid = try decodeHexOwned(allocator, funding_txid_hex, 32);
     defer allocator.free(funding_txid);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitMinimalPushInt(&out, allocator, funding_index);
@@ -935,7 +943,7 @@ fn stasUnlockVersionExpand(allocator: std.mem.Allocator, args: []const AstNode, 
     const version = args[0].integer_literal;
     if (version < 0 or version > 5) return ExpandError.TypeMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitMinimalPushInt(&out, allocator, version);
@@ -955,7 +963,7 @@ fn stasPreimageExpand(allocator: std.mem.Allocator, args: []const AstNode, body:
     const preimage = try decodeHexOwned(allocator, preimage_hex, preimage_hex_no_prefix.len / 2);
     defer allocator.free(preimage);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, preimage);
@@ -975,7 +983,7 @@ fn stasSigExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[]c
     const sig = try decodeHexOwned(allocator, sig_hex, sig_hex_no_prefix.len / 2);
     defer allocator.free(sig);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, sig);
@@ -993,7 +1001,7 @@ fn stasPubkeyExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?
     const pubkey = try decodeHexOwned(allocator, pubkey_hex, 33);
     defer allocator.free(pubkey);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, pubkey);
@@ -1008,7 +1016,7 @@ fn aipEncodeExpand(allocator: std.mem.Allocator, args: []const AstNode, body: ?[
     _ = table;
     if (args.len < 3) return ExpandError.ArityMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, AIP_PREFIX);
@@ -1028,7 +1036,7 @@ fn sigmaEncodeExpand(allocator: std.mem.Allocator, args: []const AstNode, body: 
     _ = table;
     if (args.len < 4) return ExpandError.ArityMismatch;
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: ArrayListCompat(u8) = .empty;
     defer out.deinit(allocator);
 
     try emitPushData(&out, allocator, SIGMA_PREFIX);

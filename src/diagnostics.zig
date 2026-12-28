@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 
 pub const Phase = enum {
     lex,
@@ -36,7 +41,7 @@ pub const CompileDiagnostic = struct {
 
 pub const DiagnosticList = struct {
     allocator: std.mem.Allocator,
-    items: std.ArrayListUnmanaged(CompileDiagnostic) = .empty,
+    items: ArrayListCompat(CompileDiagnostic) = .empty,
 
     pub fn init(allocator: std.mem.Allocator) DiagnosticList {
         return .{ .allocator = allocator };

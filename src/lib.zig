@@ -1,4 +1,9 @@
 const std = @import("std");
+fn ArrayListCompat(comptime T: type) type {
+    if (comptime @hasDecl(std, "ArrayListUnmanaged")) return @field(std, "ArrayListUnmanaged")(T);
+    return std.ArrayList(T);
+}
+
 const bsvz = @import("bsvz");
 
 pub const lexer = @import("lexer/scanner.zig");
@@ -11,6 +16,7 @@ pub const bsvz_pass = @import("simulator/bsvz_pass.zig");
 pub const validator = @import("validator/bounds.zig");
 pub const encoder = @import("encoder/hex.zig");
 pub const templates = @import("templates.zig");
+pub const trace = @import("trace.zig");
 
 pub const MacroTable = @import("expander/table.zig").MacroTable;
 pub const MacroDefinition = @import("expander/table.zig").MacroDefinition;
@@ -67,7 +73,7 @@ pub fn compile(
     source: []const u8,
     options: CompileOptions,
 ) MacroError!MacroExpansion {
-    return compileInternal(allocator, source, options, null, null, &.{});
+    return compileInternal(allocator, source, options, null, null, &.{}, null);
 }
 
 pub const diagnostics_mod = @import("diagnostics.zig");
@@ -103,7 +109,7 @@ pub fn compileWithDiagnostics(
     options: CompileOptions,
     diagnostics: *DiagnosticList,
 ) MacroError!MacroExpansion {
-    return compileInternal(allocator, source, options, diagnostics, null, &.{});
+    return compileInternal(allocator, source, options, diagnostics, null, &.{}, null);
 }
 
 /// Compile against a caller-owned macro table. The table must already contain
@@ -115,7 +121,7 @@ pub fn compileWithTable(
     options: CompileOptions,
     table: *MacroTable,
 ) MacroError!MacroExpansion {
-    return compileInternal(allocator, source, options, null, table, &.{});
+    return compileInternal(allocator, source, options, null, table, &.{}, null);
 }
 
 /// Compile against a caller-owned macro table, accumulating diagnostics.
@@ -126,7 +132,7 @@ pub fn compileWithTableAndDiagnostics(
     table: *MacroTable,
     diagnostics: *DiagnosticList,
 ) MacroError!MacroExpansion {
-    return compileInternal(allocator, source, options, diagnostics, table, &.{});
+    return compileInternal(allocator, source, options, diagnostics, table, &.{}, null);
 }
 
 /// Compile as if `unlocking_items` were already on the stack below the locking
@@ -146,7 +152,35 @@ pub fn compileWithUnlockingScript(
     options: CompileOptions,
     unlocking_items: []const StackItem,
 ) MacroError!MacroExpansion {
-    return compileInternal(allocator, source, options, null, null, unlocking_items);
+    return compileInternal(allocator, source, options, null, null, unlocking_items, null);
+}
+
+/// Same as `compileWithUnlockingScript`, but accumulates diagnostics with
+/// source locations. Useful for editor/tooling integrations that need to
+/// explain why a locking script does not simulate against its unlocking stack.
+pub fn compileWithUnlockingScriptAndDiagnostics(
+    allocator: std.mem.Allocator,
+    source: []const u8,
+    options: CompileOptions,
+    unlocking_items: []const StackItem,
+    diagnostics: *DiagnosticList,
+) MacroError!MacroExpansion {
+    return compileInternal(allocator, source, options, diagnostics, null, unlocking_items, null);
+}
+
+/// Compile and additionally record a trace of top-level expansions and of
+/// every symbolic stack transition. `trace_data` is caller-owned and must be
+/// initialized/deinitialized by the caller. Tracing is best-effort: an
+/// allocation failure while recording never fails the compilation itself.
+pub fn compileTraced(
+    allocator: std.mem.Allocator,
+    source: []const u8,
+    options: CompileOptions,
+    unlocking_items: []const StackItem,
+    diagnostics: ?*DiagnosticList,
+    trace_data: *trace.Trace,
+) MacroError!MacroExpansion {
+    return compileInternal(allocator, source, options, diagnostics, null, unlocking_items, trace_data);
 }
 
 /// Register a user-defined macro into `table`. The name and param types are
@@ -159,6 +193,80 @@ pub fn registerMacro(
     table.register(name, definition) catch return MacroError.OutOfMemory;
 }
 
+fn stackTypeText(t: @import("simulator/stack.zig").StackType) []const u8 {
+    return switch (t) {
+        .unknown => "?",
+        .bool => "bool",
+        .integer => "int",
+        .bytes => |n| if (n == 0) "empty" else "bytes",
+        .hash160 => "hash160",
+        .hash256 => "hash256",
+        .pubkey => "pubkey",
+        .signature => "sig",
+    };
+}
+
+fn stackText(allocator: std.mem.Allocator, items: []const StackItem) ![]const u8 {
+    var out: ArrayListCompat(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (items, 0..) |item, i| {
+        if (i > 0) try out.appendSlice(allocator, ",");
+        try out.appendSlice(allocator, stackTypeText(item.type));
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn traceOpcodeName(
+    allocator: std.mem.Allocator,
+    bytecode: []const u8,
+    transition: simulator.StackTransition,
+) ![]const u8 {
+    if (!std.mem.eql(u8, transition.opcode.name(), "OP_UNKNOWN")) {
+        return allocator.dupe(u8, transition.opcode.name());
+    }
+    if (transition.pc >= bytecode.len) return allocator.dupe(u8, "OP_UNKNOWN");
+    const byte = bytecode[transition.pc];
+    if (byte >= 0x01 and byte <= 0x4b) {
+        return std.fmt.allocPrint(allocator, "PUSH({d})", .{byte});
+    }
+    return switch (byte) {
+        0x4c => allocator.dupe(u8, "PUSHDATA1"),
+        0x4d => allocator.dupe(u8, "PUSHDATA2"),
+        0x4e => allocator.dupe(u8, "PUSHDATA4"),
+        else => allocator.dupe(u8, "OP_UNKNOWN"),
+    };
+}
+
+fn appendStackTrace(
+    allocator: std.mem.Allocator,
+    trace_data: *trace.Trace,
+    bytecode: []const u8,
+    transitions: []const simulator.StackTransition,
+) void {
+    for (transitions) |transition| {
+        const stack = stackText(allocator, transition.stack) catch continue;
+        const alt = stackText(allocator, transition.alt_stack) catch {
+            allocator.free(stack);
+            continue;
+        };
+        const opcode = traceOpcodeName(allocator, bytecode, transition) catch {
+            allocator.free(stack);
+            allocator.free(alt);
+            continue;
+        };
+        trace_data.steps.append(allocator, .{
+            .pc = transition.pc,
+            .opcode = opcode,
+            .stack = stack,
+            .alt_stack = alt,
+        }) catch {
+            allocator.free(stack);
+            allocator.free(alt);
+            allocator.free(opcode);
+        };
+    }
+}
+
 fn compileInternal(
     allocator: std.mem.Allocator,
     source: []const u8,
@@ -166,6 +274,7 @@ fn compileInternal(
     diagnostics: ?*DiagnosticList,
     custom_table: ?*@import("expander/table.zig").MacroTable,
     extra_stack_items: []const @import("simulator/stack.zig").StackItem,
+    trace_data: ?*trace.Trace,
 ) MacroError!MacroExpansion {
     // Scratch arena: backs all lexer tokens, the parser AST, and the per-
     // statement source locations. These are pure scratch — the returned
@@ -184,7 +293,7 @@ fn compileInternal(
     var p = parser.Parser.init(tokens, scratch);
     p.diagnostics = diagnostics;
     p.recover = diagnostics != null;
-    var stmt_locs: std.ArrayListUnmanaged(SourceLocation) = .empty;
+    var stmt_locs: ArrayListCompat(SourceLocation) = .empty;
     const ast_nodes = p.parseWithLocations(&stmt_locs) catch return MacroError.ParseError;
     // stmt_locs is scratch-backed (the parser appends via self.allocator);
     // the arena frees it. No per-token or per-node cleanup required.
@@ -210,6 +319,7 @@ fn compileInternal(
     var expander_inst = Expander.init(&table, options);
     expander_inst.diagnostics = diagnostics;
     expander_inst.stmt_locs = stmt_locs.items;
+    expander_inst.trace = trace_data;
     const bytecode = expander_inst.expand(allocator, ast_nodes) catch return MacroError.ExpandError;
 
     // Phase 5: Simulate
@@ -258,6 +368,7 @@ fn compileInternal(
         };
     };
     defer allocator.free(sim_report.final_stack);
+    if (trace_data) |t| appendStackTrace(allocator, t, bytecode, engine.transitions.items);
 
     // A bsvz verdict overrides the symbolic report. `rejected` and `falsy` are
     // both hard failures here: the symbolic pass has no way to express "ran to

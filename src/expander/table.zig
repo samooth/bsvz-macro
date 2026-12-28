@@ -20,13 +20,15 @@ pub const MacroDefinition = struct {
     ) ExpandError![]const u8,
 };
 
+const managed_hashmap = @hasDecl(std, "ArrayListUnmanaged");
+
 pub const MacroTable = struct {
     entries: std.StringHashMap(MacroDefinition),
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator) MacroTable {
         return .{
-            .entries = std.StringHashMap(MacroDefinition).init(allocator),
+            .entries = if (comptime managed_hashmap) std.StringHashMap(MacroDefinition).init(allocator) else .empty,
             .allocator = allocator,
         };
     }
@@ -37,7 +39,7 @@ pub const MacroTable = struct {
             self.allocator.free(entry.key_ptr.*);
             self.allocator.free(entry.value_ptr.param_types);
         }
-        self.entries.deinit();
+        if (comptime managed_hashmap) self.entries.deinit() else self.entries.deinit(self.allocator);
     }
 
     pub fn register(
@@ -55,11 +57,16 @@ pub const MacroTable = struct {
         errdefer self.allocator.free(owned_name);
         const owned_types = try self.allocator.dupe(ParamType, definition.param_types);
         errdefer self.allocator.free(owned_types);
-        try self.entries.put(owned_name, .{
+        const def: MacroDefinition = .{
             .arity = definition.arity,
             .param_types = owned_types,
             .expand_fn = definition.expand_fn,
-        });
+        };
+        if (comptime managed_hashmap) {
+            try self.entries.put(owned_name, def);
+        } else {
+            try self.entries.put(self.allocator, owned_name, def);
+        }
     }
 
     pub fn lookup(self: *const MacroTable, name: []const u8) ?MacroDefinition {
