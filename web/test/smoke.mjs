@@ -110,5 +110,26 @@ const m = await load(readFileSync(wasmPath));
   check("2000-iteration soak stable", before === 4 && after === 4, `after ${after}`);
 }
 
+{
+  const r = m.compile("MAP_SET[\"a\",\"b\"] OP_DUP", { trace: true });
+  check("trace records expansions", r.trace?.expansions?.length === 2, String(r.trace?.expansions?.length));
+  check("trace records stack steps", (r.trace?.steps?.length ?? 0) > 0);
+  const off = m.compile("OP_1");
+  check("trace is null when not requested", off.trace === null);
+}
+
+{
+  const pkh = "0x" + "ab".repeat(20);
+  const r = m.compile(`BOLT_P2P_LOCK[${pkh}]`, { unlockStack: ["signature", "pubkey", "bytes:3"] });
+  check("unlockStack compiles BOLT_P2P_LOCK", r.byteLength === 30, `got ${r.byteLength}`);
+  let threw = null;
+  try {
+    m.compile("OP_1", { unlockStack: "bogus" });
+  } catch (e) {
+    threw = e;
+  }
+  check("invalid unlockStack throws InvalidOption", threw?.errorName === "InvalidOption", threw?.errorName);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

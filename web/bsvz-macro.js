@@ -84,6 +84,8 @@ export const DEFAULT_OPTIONS = Object.freeze({
   maxStackElements: 1_000,
   maxPushSize: 520,
   emitAsm: false,
+  unlockStack: [],
+  trace: false,
 });
 
 function normalizeOptions(options) {
@@ -133,6 +135,22 @@ function normalizeOptions(options) {
     if (!Number.isInteger(o[key]) || o[key] < 0) {
       throw new TypeError(`options.${key} must be a non-negative integer`);
     }
+  }
+  if (typeof o.unlockStack === "string") {
+    o.unlockStack = o.unlockStack.length === 0
+      ? []
+      : o.unlockStack.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  if (!Array.isArray(o.unlockStack)) {
+    throw new TypeError("options.unlockStack must be an array of stack type names");
+  }
+  for (const item of o.unlockStack) {
+    if (typeof item !== "string" || item.length === 0) {
+      throw new TypeError("options.unlockStack entries must be non-empty strings");
+    }
+  }
+  if (typeof o.trace !== "boolean") {
+    throw new TypeError("options.trace must be a boolean");
   }
   return o;
 }
@@ -199,6 +217,41 @@ export class BsvzMacro {
       new Uint8Array(this.#memory.buffer, stdPtr, stdEncoded.length).set(stdEncoded);
     }
 
+    // Optional symbolic unlocking stack (e.g. ["signature", "pubkey"]) so
+    // locking scripts that consume inputs can be simulated end-to-end.
+    const unlockStr = o.unlockStack.join(",");
+    const unlockEncoded = new TextEncoder().encode(unlockStr);
+    const unlockPtr = unlockEncoded.length > 0
+      ? this.#e.bsvz_scratch_alloc(unlockEncoded.length)
+      : 0;
+    if (unlockPtr !== 0) {
+      new Uint8Array(this.#memory.buffer, unlockPtr, unlockEncoded.length).set(unlockEncoded);
+    }
+    if (typeof this.#e.bsvz_set_unlock_stack === "function") {
+      const unlockStatus = this.#e.bsvz_set_unlock_stack(unlockPtr, unlockEncoded.length);
+      if (unlockStatus !== 0) {
+        if (featPtr !== 0) this.#e.bsvz_scratch_free(featPtr, featEncoded.length);
+        if (stdPtr !== 0) this.#e.bsvz_scratch_free(stdPtr, stdEncoded.length);
+        if (unlockPtr !== 0) this.#e.bsvz_scratch_free(unlockPtr, unlockEncoded.length);
+        this.#e.bsvz_free();
+        throw new CompileError(unlockStatus);
+      }
+    } else if (o.unlockStack.length > 0) {
+      if (featPtr !== 0) this.#e.bsvz_scratch_free(featPtr, featEncoded.length);
+      if (stdPtr !== 0) this.#e.bsvz_scratch_free(stdPtr, stdEncoded.length);
+      if (unlockPtr !== 0) this.#e.bsvz_scratch_free(unlockPtr, unlockEncoded.length);
+      throw new TypeError("this wasm build does not support options.unlockStack");
+    }
+
+    if (typeof this.#e.bsvz_set_trace === "function") {
+      this.#e.bsvz_set_trace(o.trace ? 1 : 0);
+    } else if (o.trace) {
+      if (featPtr !== 0) this.#e.bsvz_scratch_free(featPtr, featEncoded.length);
+      if (stdPtr !== 0) this.#e.bsvz_scratch_free(stdPtr, stdEncoded.length);
+      if (unlockPtr !== 0) this.#e.bsvz_scratch_free(unlockPtr, unlockEncoded.length);
+      throw new TypeError("this wasm build does not support options.trace");
+    }
+
     // maxInt(u32) sentinel means "use default" for nullable enums.
     const network = o.network === undefined ? MAX_U32 : o.network;
     const era = o.era === undefined ? MAX_U32 : o.era;
@@ -224,9 +277,10 @@ export class BsvzMacro {
       stdEncoded.length,
     );
 
-    // Free the temporary feature/standardness scratch buffers.
+    // Free the temporary feature/standardness/unlock scratch buffers.
     if (featPtr !== 0) this.#e.bsvz_scratch_free(featPtr, featEncoded.length);
     if (stdPtr !== 0) this.#e.bsvz_scratch_free(stdPtr, stdEncoded.length);
+    if (unlockPtr !== 0) this.#e.bsvz_scratch_free(unlockPtr, unlockEncoded.length);
 
     if (status !== 0) {
       const diagnostics = this.#readDiagnostics();
@@ -258,10 +312,45 @@ export class BsvzMacro {
       maxStackHeight: this.#e.bsvz_max_stack_height(),
       isStandard: this.#e.bsvz_is_standard() === 1,
       diagnostics: this.#readDiagnostics(),
+      trace: o.trace ? this.#readTrace() : null,
     };
 
     this.#e.bsvz_free();
     return result;
+  }
+
+  #readTrace() {
+    const e = this.#e;
+    if (typeof e.bsvz_trace_count !== "function") return null;
+    const mem = new Uint8Array(this.#memory.buffer);
+    const decoder = new TextDecoder();
+    const readString = (ptr, len) => len > 0 ? decoder.decode(mem.slice(ptr, ptr + len)) : "";
+
+    const expansions = [];
+    const expansionCount = e.bsvz_trace_count();
+    for (let i = 0; i < expansionCount; i += 1) {
+      expansions.push({
+        name: readString(e.bsvz_trace_name_ptr(i), e.bsvz_trace_name_len(i)),
+        sourceOffset: e.bsvz_trace_source_offset(i),
+        sourceLength: e.bsvz_trace_source_length(i),
+        byteOffset: e.bsvz_trace_byte_offset(i),
+        byteLength: e.bsvz_trace_byte_length(i),
+        line: e.bsvz_trace_line(i),
+        column: e.bsvz_trace_column(i),
+      });
+    }
+
+    const steps = [];
+    const stepCount = e.bsvz_stack_step_count();
+    for (let i = 0; i < stepCount; i += 1) {
+      steps.push({
+        pc: e.bsvz_stack_pc(i),
+        opcode: readString(e.bsvz_stack_op_ptr(i), e.bsvz_stack_op_len(i)),
+        stack: readString(e.bsvz_stack_ptr(i), e.bsvz_stack_len(i)),
+        altStack: readString(e.bsvz_stack_alt_ptr(i), e.bsvz_stack_alt_len(i)),
+      });
+    }
+    return { expansions, steps };
   }
 
   #readDiagnostics() {
