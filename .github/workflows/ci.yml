@@ -7,8 +7,12 @@ on:
 
 jobs:
   test:
-    name: Build & Test
+    name: Build & Test (Zig ${{ matrix.zig }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.16.0", "0.17.0", "master"]
     steps:
       - name: Checkout bsvz-macro
         uses: actions/checkout@v5
@@ -19,7 +23,7 @@ jobs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: "0.16.0"
+          version: ${{ matrix.zig }}
 
       # Dependencies (bsvz, zig-wallet-toolbox) are fetched automatically by the
       # Zig package manager from GitHub (see build.zig.zon). No sibling checkout
@@ -31,8 +35,12 @@ jobs:
         run: zig build test -Doptimize=ReleaseSafe
 
   wasm:
-    name: WASM build & smoke test
+    name: WASM build & smoke test (Zig ${{ matrix.zig }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.16.0", "0.17.0", "master"]
     steps:
       - name: Checkout bsvz-macro
         uses: actions/checkout@v5
@@ -43,7 +51,7 @@ jobs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: "0.16.0"
+          version: ${{ matrix.zig }}
 
       - name: Build wasm artifact
         run: zig build wasm

@@ -80,9 +80,9 @@ fn parseFeatureSet(names: []const u8) macro.FeatureSet {
     var it = std.mem.splitScalar(u8, names, ',');
     while (it.next()) |name| {
         if (name.len == 0) continue;
-        inline for (@typeInfo(macro.FeatureSet).@"struct".fields) |f| {
-            if (std.mem.eql(u8, name, f.name)) {
-                @field(fs, f.name) = true;
+        inline for (comptime macro.metaFieldNames(macro.FeatureSet)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) {
+                @field(fs, field_name) = true;
                 break;
             }
         }
@@ -98,9 +98,9 @@ fn parseStandardness(names: []const u8) macro.StandardnessFlags {
     var it = std.mem.splitScalar(u8, names, ',');
     while (it.next()) |name| {
         if (name.len == 0) continue;
-        inline for (@typeInfo(macro.StandardnessFlags).@"struct".fields) |f| {
-            if (std.mem.eql(u8, name, f.name)) {
-                @field(sf, f.name) = true;
+        inline for (comptime macro.metaFieldNames(macro.StandardnessFlags)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) {
+                @field(sf, field_name) = true;
                 break;
             }
         }

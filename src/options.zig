@@ -15,8 +15,8 @@ pub const Era = enum {
     chronicle,
 
     pub fn fromString(s: []const u8) ?Era {
-        inline for (std.meta.fields(Era)) |f| {
-            if (std.mem.eql(u8, s, f.name)) return @enumFromInt(f.value);
+        inline for (comptime metaFieldNames(Era)) |name_| {
+            if (std.mem.eql(u8, s, name_)) return @field(Era, name_);
         }
         return null;
     }
@@ -32,8 +32,8 @@ pub const Network = enum {
     bsv_regtest,
 
     pub fn fromString(s: []const u8) ?Network {
-        inline for (std.meta.fields(Network)) |f| {
-            if (std.mem.eql(u8, s, f.name)) return @enumFromInt(f.value);
+        inline for (comptime metaFieldNames(Network)) |name_| {
+            if (std.mem.eql(u8, s, name_)) return @field(Network, name_);
         }
         return null;
     }
@@ -137,13 +137,26 @@ pub const LimitKind = enum {
     stack,
 
     pub fn fromString(s: []const u8) ?LimitKind {
-        inline for (std.meta.fields(LimitKind)) |f| {
-            if (std.mem.eql(u8, s, f.name)) return @enumFromInt(f.value);
+        inline for (comptime metaFieldNames(LimitKind)) |name_| {
+            if (std.mem.eql(u8, s, name_)) return @field(LimitKind, name_);
         }
         return null;
     }
 };
 
+
+pub fn metaFieldNames(comptime T: type) []const [:0]const u8 {
+    const ti = @typeInfo(T);
+    const info = @field(ti, @tagName(ti));
+    if (@hasField(@TypeOf(info), "field_names")) return info.field_names;
+    const fields = info.fields;
+    comptime {
+        var names: [fields.len][:0]const u8 = undefined;
+        for (fields, 0..) |f, i| names[i] = f.name;
+        const frozen = names;
+        return &frozen;
+    }
+}
 pub const FeatureSet = struct {
     era_satoshi: bool = false,
     era_bip: bool = false,
@@ -201,8 +214,8 @@ pub const FeatureSet = struct {
 
     pub fn unionWith(self: FeatureSet, other: FeatureSet) FeatureSet {
         var out = self;
-        inline for (std.meta.fields(FeatureSet)) |f| {
-            if (@field(other, f.name)) @field(out, f.name) = true;
+        inline for (comptime metaFieldNames(FeatureSet)) |name| {
+            if (@field(other, name)) @field(out, name) = true;
         }
         return out;
     }
@@ -212,15 +225,15 @@ pub const FeatureSet = struct {
     }
 
     pub fn hasByName(self: *const FeatureSet, name: []const u8) bool {
-        inline for (std.meta.fields(FeatureSet)) |f| {
-            if (std.mem.eql(u8, name, f.name)) return @field(self, f.name);
+        inline for (comptime metaFieldNames(FeatureSet)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) return @field(self, field_name);
         }
         return false;
     }
 
     pub fn isKnownFeature(name: []const u8) bool {
-        inline for (std.meta.fields(FeatureSet)) |f| {
-            if (std.mem.eql(u8, name, f.name)) return true;
+        inline for (comptime metaFieldNames(FeatureSet)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) return true;
         }
         return false;
     }
@@ -364,15 +377,15 @@ pub const StandardnessFlags = struct {
     minimalif: bool = true,
 
     pub fn hasByName(self: *const StandardnessFlags, name: []const u8) bool {
-        inline for (std.meta.fields(StandardnessFlags)) |f| {
-            if (std.mem.eql(u8, name, f.name)) return @field(self, f.name);
+        inline for (comptime metaFieldNames(StandardnessFlags)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) return @field(self, field_name);
         }
         return false;
     }
 
     pub fn isKnownFlag(name: []const u8) bool {
-        inline for (std.meta.fields(StandardnessFlags)) |f| {
-            if (std.mem.eql(u8, name, f.name)) return true;
+        inline for (comptime metaFieldNames(StandardnessFlags)) |field_name| {
+            if (std.mem.eql(u8, name, field_name)) return true;
         }
         return false;
     }

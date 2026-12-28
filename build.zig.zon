@@ -5,8 +5,8 @@
     .fingerprint = 0x48e4df2574bbddf5,
     .dependencies = .{
         .bsvz = .{
-            .url = "https://github.com/samooth/bsvz/archive/refs/tags/v0.4.0.tar.gz",
-            .hash = "bsvz-0.4.0-wvsL-ZHpJgB32QT9R4rizyfH196cO5MGACAWccpxGDF1",
+            .url = "https://github.com/samooth/bsvz/archive/89742a1f4dce216c629e4bc2c2cd59c6e098c8a8.tar.gz",
+            .hash = "bsvz-0.4.0-wvsL-TkuTwCRuTlYrdwUvVp3Du3nJRcEhQtC2oVadsGs",
         },
     },
     .overrides = .{},

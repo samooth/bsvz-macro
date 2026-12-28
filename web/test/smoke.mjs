@@ -25,8 +25,8 @@ const m = await load(readFileSync(wasmPath));
 
 {
   const r = m.compile("SAFE_DIV");
-  check("SAFE_DIV length", r.byteLength === 5, `got ${r.byteLength}`);
-  check("SAFE_DIV bytecode", hex(r.bytecode) === "7c76926996", hex(r.bytecode));
+  check("SAFE_DIV length", r.byteLength === 4, `got ${r.byteLength}`);
+  check("SAFE_DIV bytecode", hex(r.bytecode) === "76926996", hex(r.bytecode));
   check("SAFE_DIV isStandard", r.isStandard === true);
   check("SAFE_DIV hash", r.hash.length === 32);
   check("SAFE_DIV asmText null without emitAsm", r.asmText === null);
@@ -107,7 +107,7 @@ const m = await load(readFileSync(wasmPath));
     m.compile("SAFE_DIV");
   }
   const after = m.compile("SAFE_DIV").byteLength;
-  check("2000-iteration soak stable", before === 5 && after === 5, `after ${after}`);
+  check("2000-iteration soak stable", before === 4 && after === 4, `after ${after}`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -5,7 +5,7 @@
 > **Ensamblador de macros de costo cero para Bitcoin Script (BSV)**  
 > *"Escribes el bucle una vez, pero lo emites muchas veces"*
 
-[![Zig](https://img.shields.io/badge/Zig-0.16.0-orange.svg)](https://ziglang.org)
+[![Zig](https://img.shields.io/badge/Zig-0.16.0%20%7C%200.17.0%20%7C%20master-orange.svg)](https://ziglang.org)
 [![BSV](https://img.shields.io/badge/BSV-Chronicle%20ready-green.svg)](https://bsvblockchain.org)
 [![License](https://img.shields.io/badge/License-Open%20BSV-blue.svg)](LICENSE)
 
@@ -97,7 +97,7 @@ Cada campo de `CompileOptions` se corresponde con una bandera: `--target`, `--ne
 
 ### Requisitos previos
 
-- [Zig 0.16.0+](https://ziglang.org/download/)
+- [Zig 0.16.0 o 0.17.0 (también probado contra master)](https://ziglang.org/download/)
 - Acceso a la red (las dependencias las descarga automáticamente el gestor de paquetes de Zig)
 
 ### Dependencias

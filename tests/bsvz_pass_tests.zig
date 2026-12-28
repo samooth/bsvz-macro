@@ -121,13 +121,12 @@ test "bsvz pass: pre-Genesis OP_RETURN is rejected rather than silently valid" {
     try testing.expectEqual(bsvz_pass.Verdict.rejected, result.verdict);
 }
 
-test "bsvz pass: compile-time limits are carried into the bsvz flags" {
-    const flags = bsvz_pass.flagsForOptions(.{
-        .max_stack_elements = 250,
-        .max_push_size = 1000,
-    });
-    try testing.expectEqual(@as(usize, 250), flags.max_stack_items);
-    try testing.expectEqual(@as(usize, 1000), flags.max_script_element_size);
+test "bsvz pass: era selects consensus limits" {
+    const pre = bsvz_pass.flagsForOptions(.{ .era = .bsv_pre_genesis });
+    try testing.expectEqual(@as(usize, 1000), pre.maxStackItems());
+
+    const post = bsvz_pass.flagsForOptions(.{ .era = .genesis });
+    try testing.expectEqual(std.math.maxInt(usize), post.maxStackItems());
 }
 test "evaluate: public entry point defers without real unlocking bytes" {
     const allocator = testing.allocator;

@@ -38,20 +38,21 @@ pub const VerdictResult = struct {
 /// is derived the same way `@era(...)` does it, so `@era(chronicle)` and this
 /// agree on which opcode set is active.
 pub fn flagsForOptions(options: options_mod.CompileOptions) engine.ExecutionFlags {
-    var flags: engine.ExecutionFlags = switch (options.effectiveEra()) {
-        .satoshi, .bip, .bch, .bsv_pre_genesis => .legacyReference(),
-        .genesis => .postGenesisBsv(),
-        .chronicle => .postChronicleBsv(),
+    return switch (options.effectiveEra()) {
+        .satoshi, .bip, .bch, .bsv_pre_genesis => .{
+            .utxo_after_genesis = false,
+            .genesis = false,
+            .utxo_after_chronicle = false,
+            .chronicle = false,
+        },
+        .genesis => .{
+            .utxo_after_genesis = true,
+            .genesis = true,
+            .utxo_after_chronicle = false,
+            .chronicle = false,
+        },
+        .chronicle => .{},
     };
-
-    // Compile-time limits are policy limits, not consensus limits: they bound
-    // the analysis but must not silently change which opcodes are enabled.
-    const limits = options.effectiveLimits();
-    flags.max_ops = @max(limits.script / 2, 500_000);
-    flags.max_script_size = limits.script;
-    flags.max_stack_items = limits.stack;
-    flags.max_script_element_size = limits.push;
-    return flags;
 }
 
 /// Replays `unlocking_items` as a synthetic unlocking script and runs the

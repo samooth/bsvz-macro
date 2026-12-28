@@ -43,6 +43,7 @@ pub const eraFromBlockHeight = options_mod.eraFromBlockHeight;
 pub const eraFromBlockHeightForNetwork = options_mod.eraFromBlockHeightForNetwork;
 pub const featuresForEra = options_mod.featuresForEra;
 pub const chronicle_activation_height = options_mod.chronicle_activation_height;
+pub const metaFieldNames = options_mod.metaFieldNames;
 
 pub const MacroExpansion = struct {
     bytecode: []const u8,

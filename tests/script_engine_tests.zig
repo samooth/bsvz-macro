@@ -44,12 +44,6 @@ fn runSignatureScript(allocator: std.mem.Allocator, expansion: []const u8, z_byt
 
     const ctx = ExecutionContext{
         .allocator = allocator,
-        .flags = .{
-            .max_ops = 10_000_000,
-            .max_stack_items = 1_000,
-            .max_script_size = 10_000_000,
-            .max_script_element_size = 520,
-        },
     };
 
     var result = try engine.executeScript(ctx, Script.init(script_bytes.items));
